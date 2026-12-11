@@ -7,16 +7,26 @@ from datetime import date, datetime, timezone
 from .repository import Commit, Repository
 
 
+def author_datetime(value: str) -> datetime:
+    """Parse Git ISO timestamps consistently on Python 3.10 and newer."""
+    if value.endswith("Z"):
+        value = value[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        raise ValueError("Git author date must include a timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
 def select(commits: list[Commit], since: date | None, until: date | None) -> list[Commit]:
     def day(commit: Commit) -> date:
-        return datetime.fromisoformat(commit.date).astimezone(timezone.utc).date()
+        return author_datetime(commit.date).date()
 
     return [c for c in commits if (since is None or day(c) >= since)
             and (until is None or day(c) <= until)]
 
 
 def overview(commits: list[Commit]) -> dict:
-    dates = sorted(datetime.fromisoformat(c.date).astimezone(timezone.utc)
+    dates = sorted(author_datetime(c.date)
                    for c in commits)
     return {"commits": len(commits),
             "contributors": len({c.email.casefold() for c in commits}),
@@ -36,7 +46,7 @@ def contributors(commits: list[Commit]) -> list[dict]:
 def activity(commits: list[Commit], group: str) -> list[dict]:
     counts = Counter()
     for c in commits:
-        dt = datetime.fromisoformat(c.date).astimezone(timezone.utc)
+        dt = author_datetime(c.date)
         if group == "month":
             bucket = dt.strftime("%Y-%m")
         elif group == "week":

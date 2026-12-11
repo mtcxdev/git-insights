@@ -1,6 +1,10 @@
 # Git Insights
 
-A local-first, read-only CLI for Git repository statistics. No runtime Python dependencies, API tokens, server, database or telemetry.
+An open-source repository intelligence platform for local Git repositories and public or authorized private GitHub repositories.
+
+**Development status:** The offline CLI is the first implemented component. GitHub App integration, remote scans, web dashboards, and hosted/self-hosted deployment are planned, not yet available. See the [implementation plan](docs/implementation-plan.md).
+
+The offline CLI has no runtime Python dependencies and requires no account or API token. The MIT-licensed project has no commercial usage restrictions, paid feature gates or license checks. Voluntary [GitHub sponsorship](https://github.com/sponsors/mtcxdev) is welcome but never required.
 
 ## Installation
 
