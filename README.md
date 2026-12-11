@@ -43,6 +43,6 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-CI covers Linux, Windows and macOS with a representative Python version matrix. The initial implementation favors clarity over optimization: churn runs a local Git diff for each selected commit and may be slow for large histories.
+CI covers Linux, Windows and macOS with a representative Python version matrix. The shared Git engine supports explicit revisions, all-ref history, ref enumeration, root-relative literal path filters, bare repositories and linked worktrees. These library features will be exposed through the CLI in Checkpoint 3. Churn batches up to 128 commits per Git process. Git commands have a 120-second timeout and a 64 MiB stdout limit by default; large histories can exceed these limits and need narrower scans. Full streaming aggregation and benchmark validation are deferred to later checkpoints.
 
 MIT licensed. See [LICENSE](LICENSE).

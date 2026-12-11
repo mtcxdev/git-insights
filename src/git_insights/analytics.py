@@ -61,8 +61,8 @@ def activity(commits: list[Commit], group: str) -> list[dict]:
 
 def churn(repo: Repository, commits: list[Commit]) -> list[dict]:
     files: dict[str, dict] = {}
-    for commit in commits:
-        for change in repo.changes(commit.sha):
+    for _, changes in repo.iter_changes(c.sha for c in commits):
+        for change in changes:
             row = files.setdefault(change.path, {"path": change.path, "commits": 0,
                                     "added": 0, "deleted": 0, "binary_changes": 0})
             row["commits"] += 1
