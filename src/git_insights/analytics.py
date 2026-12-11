@@ -59,10 +59,13 @@ def activity(commits: list[Commit], group: str) -> list[dict]:
             for period, count in sorted(counts.items())]
 
 
-def churn(repo: Repository, commits: list[Commit]) -> list[dict]:
+def churn(repo: Repository, commits: list[Commit], *, paths: tuple[str, ...] = ()) -> list[dict]:
     files: dict[str, dict] = {}
     for _, changes in repo.iter_changes(c.sha for c in commits):
         for change in changes:
+            if paths and not any(p == "." or change.path == p or change.path.startswith(p + "/")
+                                 for p in paths):
+                continue
             row = files.setdefault(change.path, {"path": change.path, "commits": 0,
                                     "added": 0, "deleted": 0, "binary_changes": 0})
             row["commits"] += 1

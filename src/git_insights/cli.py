@@ -6,7 +6,8 @@ import json
 import sys
 from datetime import date
 
-from . import __version__, analytics
+from . import __version__
+from .reports import COMMANDS, ReportOptions, build_report
 from .repository import GitError, Repository
 
 
@@ -31,16 +32,30 @@ def positive(value: str) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Analyze local Git history (HEAD).")
+    p = argparse.ArgumentParser(description="Analyze local Git history. Defaults to overview of HEAD.",
+                                allow_abbrev=False)
     p.add_argument("--version", action="version", version=__version__)
-    p.add_argument("command", nargs="?", default="overview",
-                   choices=["overview", "contributors", "activity", "churn"])
+    p.add_argument("command", nargs="?", default="overview", choices=COMMANDS,
+                   help="Report to generate; refs lists branches and tags")
     p.add_argument("--repo", default=".", help="Repository directory (default: current)")
-    p.add_argument("--since", type=iso_date, help="Inclusive UTC author date")
-    p.add_argument("--until", type=iso_date, help="Inclusive UTC author date")
-    p.add_argument("--group", choices=["day", "week", "month"], default="month")
-    p.add_argument("--limit", type=positive, help="Maximum rows (default: all)")
-    p.add_argument("--json", action="store_true", help="Machine-readable output")
+    scope = p.add_mutually_exclusive_group()
+    scope.add_argument("--revision", "--branch", dest="revision",
+                       help="Commit, branch or tag to analyze (default: HEAD)")
+    scope.add_argument("--all", dest="all_refs", action="store_true",
+                       help="Analyze unique commits reachable from all local refs")
+    p.add_argument("--since", type=iso_date, help="Inclusive UTC author date (YYYY-MM-DD)")
+    p.add_argument("--until", type=iso_date, help="Inclusive UTC author date (YYYY-MM-DD)")
+    p.add_argument("--author", help="Case-insensitive author name or email substring")
+    p.add_argument("--path", dest="paths", action="append", default=[],
+                   help="Literal root-relative file or directory (repeatable, use /)")
+    p.add_argument("--group", choices=["day", "week", "month"], default=None,
+                   help="Activity grouping (default: month)")
+    p.add_argument("--limit", type=positive, help="Maximum report rows (default: all)")
+    output = p.add_mutually_exclusive_group()
+    output.add_argument("--format", choices=["terminal", "json"], default="terminal",
+                        help="Output format")
+    output.add_argument("--json", dest="format", action="store_const", const="json",
+                        help="Alias for --format json")
     return p
 
 
@@ -50,42 +65,55 @@ def safe(value: object) -> str:
     return str(value).encode("unicode_escape").decode("ascii")
 
 
+def print_terminal(report: dict) -> None:
+    if report["shallow"]:
+        print("Warning: shallow clone; history is incomplete.", file=sys.stderr)
+    result = report["result"]
+    if isinstance(result, dict):
+        for key, value in result.items():
+            print(f"{key.replace('_', ' ').title()}: {safe(value)}")
+    elif not result:
+        print("No matching refs." if report["command"] == "refs" else "No matching history.")
+    else:
+        columns = list(result[0])
+        headers = [c.replace("_", " ").title() for c in columns]
+        rows = [[safe(row[key]) for key in columns] for row in result]
+        widths = [max(len(header), *(len(row[i]) for row in rows))
+                  for i, header in enumerate(headers)]
+        numeric = [all(isinstance(row[key], int) and not isinstance(row[key], bool)
+                       for row in result) for key in columns]
+
+        def line(values, header=False):
+            return "  ".join(v.rjust(w) if num and not header else v.ljust(w)
+                             for v, w, num in zip(values, widths, numeric)).rstrip()
+
+        print(line(headers, header=True))
+        print("  ".join("-" * w for w in widths))
+        for row in rows:
+            print(line(row))
+
+
 def main(argv: list[str] | None = None) -> int:
     p = parser()
     args = p.parse_args(argv)
-    if args.since and args.until and args.since > args.until:
-        p.error("--since must not be after --until")
     try:
-        repo = Repository(args.repo)
-        commits = analytics.select(repo.commits(), args.since, args.until)
-        if args.command == "overview":
-            result = analytics.overview(commits)
-        elif args.command == "contributors":
-            result = analytics.contributors(commits)
-        elif args.command == "activity":
-            result = analytics.activity(commits, args.group)
+        if args.group is not None and args.command != "activity":
+            raise ValueError("--group is only supported by activity.")
+        options = ReportOptions(command=args.command, revision=args.revision,
+                                all_refs=args.all_refs, since=args.since, until=args.until,
+                                author=args.author, paths=tuple(args.paths),
+                                group=args.group or "month", limit=args.limit)
+    except ValueError as exc:
+        p.error(str(exc))
+    try:
+        report = build_report(Repository(args.repo), options)
+        if args.format == "json":
+            print(json.dumps(report, ensure_ascii=True, indent=2))
         else:
-            result = analytics.churn(repo, commits)
-        if isinstance(result, list) and args.limit:
-            result = result[:args.limit]
-        if args.json:
-            print(json.dumps({"schema_version": 1, "command": args.command,
-                              "shallow": repo.shallow, "head": repo.head,
-                              "result": result}, ensure_ascii=True, indent=2))
-        else:
-            if repo.shallow:
-                print("Warning: shallow clone; history is incomplete.", file=sys.stderr)
-            if isinstance(result, dict):
-                for key, value in result.items():
-                    print(f"{key.replace('_', ' ').title()}: {safe(value)}")
-            elif not result:
-                print("No matching history.")
-            else:
-                columns = list(result[0])
-                print("  ".join(columns))
-                for row in result:
-                    print("  ".join(safe(row[key]) for key in columns))
+            print_terminal(report)
         return 0
+    except BrokenPipeError:
+        return 1
     except (GitError, OSError, ValueError) as exc:
         print(f"git-insights: {safe(exc)}", file=sys.stderr)
         return 1

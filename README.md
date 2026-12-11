@@ -23,6 +23,10 @@ git-insights contributors --limit 10
 git-insights activity --group week --since 2024-01-01
 git-insights churn --limit 20 --repo "/path/to/repository"
 git-insights overview --json
+git-insights overview --revision v1.0
+git-insights contributors --all --author alice
+git-insights churn --path src --path tests --format json
+git-insights refs
 ```
 
 | Command | Description |
@@ -31,10 +35,11 @@ git-insights overview --json
 | contributors | Commit counts grouped by case-insensitive author email |
 | activity | Commit counts by UTC day, ISO week or month |
 | churn | Per-path additions, deletions, commit counts and binary changes |
+| refs | Local branches, remote-tracking refs and tags |
 
-All reports use commits reachable from the current HEAD, including merges in commit counts. Churn excludes merge diffs and does not follow renames (a rename is a deletion and addition). Shallow history is flagged and may include boundary artifacts in churn. Partial clones are rejected. Date filters are inclusive UTC author dates. Activity includes active periods only. Uncommitted changes are excluded. Empty repositories return empty reports or zero counts.
+History reports default to commits reachable from HEAD, including merges in commit counts. Use --revision (alias --branch) to select a commit-ish or --all for unique commits reachable from all local refs. No network fetch is performed. --author matches a case-insensitive substring of author name or email. Repeat --path for literal repository-root-relative files or directories using forward slashes. Path-filtered history follows Git's default history simplification; churn includes only matching paths. Ref inventory is independent of history filters. Churn excludes merge diffs and does not follow renames (a rename is a deletion and addition). Shallow history is flagged and may include boundary artifacts in churn. Partial clones are rejected. Date filters are inclusive UTC author dates. Activity includes active periods only. Uncommitted changes are excluded. Empty repositories return empty reports or zero counts.
 
-JSON has a versioned envelope with command, HEAD, shallow status and result. Reports include contributor email addresses and repository paths where relevant; review them before sharing. Git Insights invokes Git with argument arrays, disables external diff/textconv and does not initiate network operations. Use trusted local repositories and keep Git updated.
+JSON has a versioned envelope with command, HEAD, shallow status, scope and result. Use --format json or its --json alias. The default terminal format escapes control characters and aligns columns. Usage errors return 2, operational errors return 1, and successful reports return 0. Reports include contributor email addresses and repository paths where relevant; review them before sharing. Git Insights invokes Git with argument arrays, disables external diff/textconv and does not initiate network operations. Use trusted local repositories and keep Git updated.
 
 ## Development
 
@@ -43,6 +48,6 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
-CI covers Linux, Windows and macOS with a representative Python version matrix. The shared Git engine supports explicit revisions, all-ref history, ref enumeration, root-relative literal path filters, bare repositories and linked worktrees. These library features will be exposed through the CLI in Checkpoint 3. Churn batches up to 128 commits per Git process. Git commands have a 120-second timeout and a 64 MiB stdout limit by default; large histories can exceed these limits and need narrower scans. Full streaming aggregation and benchmark validation are deferred to later checkpoints.
+CI covers Linux, Windows and macOS with a representative Python version matrix. The shared Git engine supports explicit revisions, all-ref history, ref enumeration, root-relative literal path filters, bare repositories and linked worktrees. These library features are exposed through the CLI. The reusable ReportOptions and build_report API orchestrate reports without printing; the hosted scanner will reuse this contract. Churn batches up to 128 commits per Git process. Git commands have a 120-second timeout and a 64 MiB stdout limit by default; large histories can exceed these limits and need narrower scans. Full streaming aggregation and benchmark validation are deferred to later checkpoints.
 
 MIT licensed. See [LICENSE](LICENSE).
