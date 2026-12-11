@@ -52,9 +52,9 @@ def parser() -> argparse.ArgumentParser:
                    help="Activity grouping (default: month)")
     p.add_argument("--limit", type=positive, help="Maximum report rows (default: all)")
     output = p.add_mutually_exclusive_group()
-    output.add_argument("--format", choices=["terminal", "json"], default="terminal",
+    output.add_argument("--format", dest="output_format", choices=["terminal", "json"], default=None,
                         help="Output format")
-    output.add_argument("--json", dest="format", action="store_const", const="json",
+    output.add_argument("--json", action="store_true",
                         help="Alias for --format json")
     return p
 
@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         p.error(str(exc))
     try:
         report = build_report(Repository(args.repo), options)
-        if args.format == "json":
+        if args.json or args.output_format == "json":
             print(json.dumps(report, ensure_ascii=True, indent=2))
         else:
             print_terminal(report)
