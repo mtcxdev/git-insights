@@ -2,7 +2,7 @@
 
 An open-source repository intelligence platform for local Git repositories and public or authorized private GitHub repositories.
 
-**Development status:** The offline CLI is the first implemented component. GitHub REST and GitHub App authentication primitives are implemented; remote scans, web login routes, dashboards and hosted/self-hosted deployment are not yet available. See [GitHub App setup](docs/github-app.md). See the [implementation plan](docs/implementation-plan.md).
+**Development status:** The offline CLI is the first implemented component. GitHub REST, GitHub App authentication primitives and a Linux remote snapshot runner are implemented; web login routes, remote job orchestration, dashboards and hosted/self-hosted deployment are not yet available. See [remote scanner](docs/remote-scanner.md). See [GitHub App setup](docs/github-app.md). See the [implementation plan](docs/implementation-plan.md).
 
 The offline CLI has no runtime Python dependencies and requires no account or API token. The MIT-licensed project has no commercial usage restrictions, paid feature gates or license checks. Voluntary [GitHub sponsorship](https://github.com/sponsors/mtcxdev) is welcome but never required.
 
