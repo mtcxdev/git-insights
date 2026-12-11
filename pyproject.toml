@@ -5,12 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "git-insights"
 version = "0.1.0"
-description = "Local-first Git repository statistics"
+description = "Repository intelligence for local Git and GitHub"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = []
+
+[project.optional-dependencies]
+server = ["cryptography>=44"]
 
 [project.scripts]
 git-insights = "git_insights.cli:main"
