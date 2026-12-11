@@ -62,7 +62,7 @@ def parse_change(record: bytes) -> Change:
 
 class Repository:
     def __init__(self, path: str | Path, *, timeout: float = 120,
-                 output_limit: int = 64 * 1024 * 1024):
+                 output_limit: int = 64 * 1024 * 1024, isolated: bool = False):
         if timeout <= 0 or output_limit <= 0:
             raise ValueError("Git timeout and output limit must be positive.")
         self.timeout = timeout
@@ -78,6 +78,8 @@ class Repository:
         self.env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0",
                         GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1",
                         GIT_ALLOW_PROTOCOL="", LC_ALL="C")
+        if isolated:
+            self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
         self.run("rev-parse", "--git-dir")
         if self.run("config", "--local", "--get-regexp",
                     r"^(extensions\.partialclone|remote\..*\.promisor)$",
