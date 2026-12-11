@@ -61,7 +61,8 @@ class ScanTests(unittest.TestCase):
     def local_fetch(self, root, name, revision, token):
         dest = root / "repo.git"
         subprocess.run(["git", "clone", "--quiet", "--bare", str(self.source), str(dest)],
-                       check=True, stderr=subprocess.DEVNULL)
+                       check=True, stderr=subprocess.DEVNULL,
+                       env={**os.environ, "GIT_ALLOW_PROTOCOL": "file"})
         subprocess.run(["git", "-C", str(dest), "update-ref", "refs/heads/scan", revision],
                        check=True)
         subprocess.run(["git", "-C", str(dest), "symbolic-ref", "HEAD", "refs/heads/scan"],
