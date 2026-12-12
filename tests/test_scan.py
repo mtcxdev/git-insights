@@ -77,6 +77,25 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(result["result"][0]["added"], 1)
         self.assertFalse((self.scratch / "repo.git" / "code.txt").exists())
 
+    def test_worker_report_parity(self):
+        from git_insights.reports import build_report
+        from git_insights.repository import Repository
+        for command in ("overview", "contributors", "activity", "churn"):
+            with self.subTest(command=command):
+                scratch = self.scratch / command
+                scratch.mkdir()
+                request = self.request()
+                options = ReportOptions(command=command, revision=self.sha)
+                request["options"] = asdict(options)
+                expected = build_report(Repository(self.source), options)
+                with patch.dict(os.environ):
+                    actual = analyze_snapshot(scratch, request, fetch=self.local_fetch,
+                                              client_factory=self.client)
+                self.assertEqual(actual["result"], expected["result"])
+                self.assertEqual(actual["scope"], expected["scope"])
+                self.assertEqual(actual["context"]["source"], "github")
+                self.assertIsNone(actual["context"]["ref_counts"])
+
     def test_identity_mismatch(self):
         wrong = lambda token: SimpleNamespace(repository=lambda *a: SimpleNamespace(
             id=9, full_name="owner/private", size_kib=1))
