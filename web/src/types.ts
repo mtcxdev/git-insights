@@ -1,0 +1,9 @@
+export type Role = "owner" | "member" | "viewer";
+export type Workspace = { id: string; name: string; role: Role };
+export type Repository = { repository_id: number; installation_id: number; full_name: string; private: boolean };
+export type Account = { id: number; login: string };
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+export type Job = { id: string; repository_id: number; revision: string; status: JobStatus; created_at: number };
+export type Section = "overview" | "repositories" | "activity" | "contributors" | "hotspots" | "engineering" | "scans" | "settings";
+export type DashboardData = { account: Account; workspaces: Workspace[] };
+export type WorkspaceData = { repositories: Repository[]; jobs: Job[] };

@@ -40,3 +40,17 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_control.py' -v
       - run: git-insights --version
       - run: git-insights overview --json
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build

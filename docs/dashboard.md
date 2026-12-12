@@ -1,0 +1,7 @@
+# Dashboard foundation
+
+The React/TypeScript SPA lives in web/. Node 22.12+ is required. Run npm install and npm run dev from web/. Open /?demo=1 in Vite development mode for a clearly labelled synthetic workspace, repository and job preview. Production builds never enable the fixture mode.
+
+The default mode requests same-origin authenticated JSON from GET /api/v1/dashboard and GET /api/v1/workspaces/{id}/dashboard; these are proposed contracts, not implemented HTTP endpoints. The SPA must not be treated as a deployed service. Backend responses must contain only repositories and jobs currently accessible to the session identity. No credentials, report contents or tenant IDs are persisted by the frontend; only the theme preference is saved. Workspace changes clear repository selection and cancel outstanding requests. API errors are displayed, not replaced with demo data.
+
+The UI uses a restrained neutral palette, green accent, light/dark modes, desktop sidebar, responsive mobile navigation, native form controls, keyboard-visible focus and empty/loading/error states. No chart library yet. Report views and repository mutation actions are intentionally not wired. Browser and accessibility testing, lockfile generation and API contract validation are required before release; the initial CI job installs dependencies and checks TypeScript, production build and model unit tests. No generated artifacts retained.
