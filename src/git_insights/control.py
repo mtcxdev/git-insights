@@ -111,6 +111,12 @@ class ControlPlane:
         self.clock = clock
         with self._transaction() as db:
             db.executescript(SCHEMA)
+        with self._transaction() as db:
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+            for name, definition in (("attempts", "INTEGER NOT NULL DEFAULT 0"),
+                                     ("not_before", "REAL NOT NULL DEFAULT 0")):
+                if name not in columns:
+                    db.execute("ALTER TABLE jobs ADD COLUMN " + name + " " + definition)
 
     @contextmanager
     def _transaction(self):
@@ -257,6 +263,12 @@ class ControlPlane:
             if current["installation_id"] != repo["installation_id"]:
                 raise ControlError("Repository unavailable.")
             now = self.clock()
+            duplicate = db.execute("SELECT id FROM jobs WHERE workspace_id=? AND repository_id=? "
+                                   "AND requested_by=? AND revision=? AND options=? "
+                                   "AND status IN ('queued','running') ORDER BY created_at LIMIT 1",
+                                   (workspace,repository,actor,revision,raw)).fetchone()
+            if duplicate:
+                return duplicate["id"]
             db.execute("INSERT INTO jobs(id,workspace_id,repository_id,requested_by,revision,options,status,"
                        "created_at,updated_at) VALUES (?,?,?,?,?,?,'queued',?,?)",
                        (jid,workspace,repository,actor,revision,raw,now,now))
@@ -270,7 +282,8 @@ class ControlPlane:
 
     @staticmethod
     def _public_job(row):
-        return {k:v for k,v in row.items() if k not in ("lease_hash","lease_until","options")}
+        return {**{k:v for k,v in row.items() if k not in ("lease_hash","lease_until","options")},
+                "command": decode_options(row["options"]).command}
 
     def get_job(self, actor: int, workspace: str, job: str, authorize: Callable) -> dict:
         return self._read(actor,workspace,job,authorize,False)
@@ -322,14 +335,14 @@ class ControlPlane:
             row = db.execute("SELECT j.* FROM jobs j JOIN repositories r ON r.workspace_id=j.workspace_id "
                              "AND r.repository_id=j.repository_id JOIN members m ON m.workspace_id=j.workspace_id "
                              "AND m.user_id=j.requested_by WHERE j.status='queued' AND r.active=1 "
-                             "AND m.role IN ('owner','member') ORDER BY j.created_at,j.id LIMIT 1").fetchone()
+                             "AND j.not_before<=? AND m.role IN ('owner','member') ORDER BY j.created_at,j.id LIMIT 1",(now,)).fetchone()
             if row is None:
                 return None
             lease = secrets.token_urlsafe(32)
-            db.execute("UPDATE jobs SET status='running',lease_hash=?,lease_until=?,updated_at=? WHERE id=?",
+            db.execute("UPDATE jobs SET status='running',lease_hash=?,lease_until=?,updated_at=?,attempts=attempts+1 WHERE id=?",
                        (_hash(lease),now+lease_seconds,now,row["id"]))
             repo = self._repository(db,row["workspace_id"],row["repository_id"])
-            return {**self._public_job(dict(row)), "status":"running","lease":lease,
+            return {**self._public_job(dict(row)), "status":"running","attempts":row["attempts"]+1,"lease":lease,
                     "options":decode_options(row["options"]), "installation_id":repo["installation_id"]}
 
     def _lease(self, db, job, lease):
@@ -370,6 +383,22 @@ class ControlPlane:
             db.execute("UPDATE jobs SET status=?,error_code=?,lease_hash=NULL,lease_until=NULL,updated_at=? WHERE id=?",
                        ("succeeded" if report is not None else ("cancelled" if error_code=="cancelled" else "failed"),
                         error_code,self.clock(),job))
+
+    def retry(self, job: str, lease: str, *, delay: float, max_attempts: int = 3) -> bool:
+        """Retry transient failures only; the caller classifies the failure."""
+        import math
+        if not math.isfinite(delay) or not 1 <= delay <= 86400 or not 1 <= max_attempts <= 5:
+            raise ValueError("Invalid retry policy.")
+        with self._transaction() as db:
+            row = self._lease(db,job,lease)
+            now = self.clock()
+            if row["attempts"] >= max_attempts:
+                db.execute("UPDATE jobs SET status='failed',error_code='unavailable',lease_hash=NULL,"
+                           "lease_until=NULL,updated_at=? WHERE id=?",(now,job))
+                return False
+            db.execute("UPDATE jobs SET status='queued',error_code=NULL,lease_hash=NULL,lease_until=NULL,"
+                       "not_before=?,updated_at=? WHERE id=?",(now+delay,now,job))
+            return True
 
     def disconnect(self, actor: int, workspace: str, repository: int) -> None:
         with self._transaction() as db:
