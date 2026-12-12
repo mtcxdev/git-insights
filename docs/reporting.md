@@ -1,0 +1,7 @@
+# Dashboard reports and exports
+
+The UI selects a completed job for the selected workspace/repository and report command. Dashboard job records now require command for report discovery. It requests GET /api/v1/workspaces/{workspace}/jobs/{job}/report and checks the returned command and resolved SHA against the selected job. Client-side row filtering and pagination do not alter the stored snapshot. Bar charts show actual numeric report rows and tables expose the same values. Activity uses at most 30 periods; contributor/hotspot charts show up to 10 rows. Heatmaps and richer charts remain future work.
+
+Export endpoints (not yet implemented): GET /api/v1/workspaces/{workspace}/jobs/{job}/export?format=json|csv|markdown|html. The backend must revalidate tenant membership and current GitHub authorization before generating any export; use attachment disposition, no-store, and the shared Python exporter. The UI uses same-origin downloads, not public report links. Development demo supports JSON only.
+
+Offline CLI supports --format json, csv, markdown, html. JSON preserves the complete envelope, CSV exports result rows only, Markdown and HTML include context. CSV prefixes formula-like text; Markdown encodes punctuation; HTML escapes data, uses a restrictive CSP and contains no scripts or external assets. Review private analytics before distributing files. CI and browser verification pending.

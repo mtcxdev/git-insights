@@ -1,0 +1,4 @@
+import type {Report} from "./report-model";
+const sha="a1b2c3d".padEnd(40,"0");
+const make=(command:string,result:Report["result"]):Report=>({schema_version:1,command,scope:{resolved_revision:sha},shallow:false,result});
+export const demoReports:Record<string,Report>={overview:make("overview",{commits:138,contributors:4,active_days:23,tracked_files:52}),activity:make("activity",[{period:"2026-10",commits:34},{period:"2026-11",commits:62},{period:"2026-12",commits:42}]),contributors:make("contributors",[{name:"Example A",commits:80},{name:"Example B",commits:58}]),hotspots:make("hotspots",[{path:"src/index.ts",commits:18,added:230,deleted:82,churn:312},{path:"README.md",commits:7,added:44,deleted:10,churn:54}]),engineering:make("engineering",{pull_requests:{available:true,metrics:{total:19,merged:15,median_merge_hours:9.4}},issues:{available:false,reason:"permission_or_unavailable"},workflows:{available:true,metrics:{total:28,success_rate:0.9}}})};
