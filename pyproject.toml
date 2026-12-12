@@ -14,6 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 server = ["cryptography>=44"]
+deploy = ["waitress>=3.0.2,<4"]
 
 [project.scripts]
 git-insights = "git_insights.cli:main"

@@ -1,0 +1,65 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GI_ORIGIN: ${GI_ORIGIN:?Run setup first}
+      GI_SESSION_KEY: ${GI_SESSION_KEY:?Run setup first}
+      GI_RUNNER_SECRET: ${GI_RUNNER_SECRET:?Run setup first}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:?Set GitHub App ID}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?Set GitHub client ID}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?Set GitHub client secret}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET:?Set webhook secret}
+      GITHUB_PRIVATE_KEY_FILE: /run/keys/github.pem
+    volumes:
+      - data:/data
+      - type: bind
+        source: ${GITHUB_PRIVATE_KEY_FILE:?Set PEM file path}
+        target: /run/keys/github.pem
+        read_only: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 128
+    cpus: 1.0
+    networks: [control, api-egress]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  runner:
+    build:
+      context: .
+      target: runner
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      GI_RUNNER_SECRET: ${GI_RUNNER_SECRET:?Run setup first}
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /scratch:size=512m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 128
+    cpus: 1.0
+    networks: [control, runner-egress]
+volumes:
+  data:
+networks:
+  control:
+    internal: true
+  api-egress:
+  runner-egress:
