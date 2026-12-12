@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from datetime import date
 
 from . import __version__
+from .exports import FORMATS, export_report
 from .reports import COMMANDS, ReportOptions, build_report
 from .repository import GitError, Repository
 
@@ -54,7 +54,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--stale-days", type=positive, default=None, help="Branch inactivity threshold (default: 90)")
     p.add_argument("--limit", type=positive, help="Maximum report rows (default: all)")
     output = p.add_mutually_exclusive_group()
-    output.add_argument("--format", dest="output_format", choices=["terminal", "json"], default=None,
+    output.add_argument("--format", dest="output_format", choices=["terminal", *FORMATS], default=None,
                         help="Output format")
     output.add_argument("--json", action="store_true",
                         help="Alias for --format json")
@@ -112,8 +112,8 @@ def main(argv: list[str] | None = None) -> int:
         p.error(str(exc))
     try:
         report = build_report(Repository(args.repo), options)
-        if args.json or args.output_format == "json":
-            print(json.dumps(report, ensure_ascii=True, indent=2))
+        if args.json or args.output_format in FORMATS:
+            sys.stdout.write(export_report(report, "json" if args.json else args.output_format))
         else:
             print_terminal(report)
         return 0
