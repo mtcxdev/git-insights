@@ -86,7 +86,11 @@ class Service(Application):
                 return self.response(200,{"active":self.control.lease_active(job,lease)})
             item=self.control.leased_job(job,lease)
             if "report" in data:
-                self.actor_authorize(item["requested_by"],item["installation_id"],item["repository_id"])
+                try:
+                    self.actor_authorize(item["requested_by"],item["installation_id"],item["repository_id"])
+                except GitHubError:
+                    self.control.finish(job,lease,error_code="authorization")
+                    raise
                 self.control.finish(job,lease,report=data["report"])
             else:
                 self.control.finish(job,lease,error_code="scan_failed")

@@ -18,10 +18,10 @@ def main():
     secret=os.environ["GI_RUNNER_SECRET"]
     # Fixed Compose service endpoint, never a URL supplied by a job.
     opener=build_opener(NoRedirect(),ProxyHandler({}))
-    def request(path,payload):
+    def request(path,payload,timeout=90):
         req=Request("http://api:8080/internal/"+path,data=json.dumps(payload).encode(),
                     headers={"Authorization":"Bearer "+secret,"Content-Type":"application/json"},method="POST")
-        with opener.open(req,timeout=90) as response:
+        with opener.open(req,timeout=timeout) as response:
             raw=response.read(20*1024*1024+1)
         if len(raw)>20*1024*1024:
             raise ValueError("Runner response exceeded limit.")
@@ -47,7 +47,7 @@ def main():
                 if now-last_check>=2:
                     last_check=now
                     try:
-                        cancelled=not request(path+"active",{"lease":lease})["active"]
+                        cancelled=not request(path+"active",{"lease":lease},timeout=3)["active"]
                     except Exception:
                         cancelled=True
                 return cancelled
