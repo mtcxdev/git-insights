@@ -96,6 +96,10 @@ def print_terminal(report: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "remote":
+        from .remote import main as remote_main
+        return remote_main(argv[1:])
     p = parser()
     args = p.parse_args(argv)
     try:

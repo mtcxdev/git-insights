@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS sessions (
  ciphertext BLOB NOT NULL, expires_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS cli_tokens (
+ token_hash TEXT PRIMARY KEY, session_hash TEXT NOT NULL REFERENCES sessions(session_hash) ON DELETE CASCADE,
+ ciphertext BLOB NOT NULL, expires_at REAL NOT NULL
+);
 """
 
 
@@ -45,6 +49,7 @@ class SessionStore:
     def _db(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         try:
+            db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE")
             yield db
             db.commit()
@@ -133,7 +138,34 @@ class SessionStore:
         with self._db() as db:
             db.execute("DELETE FROM sessions WHERE user_id=?",(user,))
 
+    def issue_cli_token(self, sid: str) -> str:
+        token = secrets.token_urlsafe(32)
+        with self._db() as db:
+            row = db.execute("SELECT expires_at FROM sessions WHERE session_hash=? AND expires_at>?",
+                             (digest(sid),self.clock())).fetchone()
+            if not row:
+                raise ValueError("Session expired.")
+            db.execute("DELETE FROM cli_tokens WHERE session_hash=?",(digest(sid),))
+            db.execute("INSERT INTO cli_tokens VALUES (?,?,?,?)",
+                       (digest(token),digest(sid),self._encrypt({"sid":sid}),row[0]))
+        return token
+
+    def resolve_cli_token(self, token: str) -> str | None:
+        with self._db() as db:
+            row = db.execute("SELECT t.ciphertext,t.session_hash FROM cli_tokens t JOIN sessions s "
+                             "ON s.session_hash=t.session_hash WHERE t.token_hash=? "
+                             "AND t.expires_at>? AND s.expires_at>?",(digest(token),self.clock(),self.clock())).fetchone()
+            if not row:
+                return None
+            sid = self._decrypt(row[0])["sid"]
+            return sid if digest(sid)==row[1] else None
+
+    def revoke_cli_token(self, token: str) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM cli_tokens WHERE token_hash=?",(digest(token),))
+
     def prune(self) -> None:
         with self._db() as db:
+            db.execute("DELETE FROM cli_tokens WHERE expires_at<=?",(self.clock(),))
             db.execute("DELETE FROM sessions WHERE expires_at<=?",(self.clock(),))
             db.execute("DELETE FROM oauth_attempts WHERE expires_at<=?",(self.clock(),))

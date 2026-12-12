@@ -120,7 +120,7 @@ class Application:
         bearer=auth.startswith("Bearer ")
         if auth and not bearer:
             raise ApiError(401,"authentication_required")
-        sid=auth[7:] if bearer else cookie(environ,"__Host-gi_session")
+        sid=(self.sessions.resolve_cli_token(auth[7:]) or "") if bearer else cookie(environ,"__Host-gi_session")
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}",sid):
             raise ApiError(401,"authentication_required")
         # Cookie mutations require both a fixed same-origin header and JSON.
@@ -171,8 +171,16 @@ class Application:
         sid,identity,token=self.authenticate(e)
         actor=identity.id
         authorize=lambda uid,iid,rid:self.github.authorize(token,uid,iid,rid) if uid==actor else None
+        if method=="POST" and path=="/api/v1/cli-token":
+            if e.get("HTTP_AUTHORIZATION"):
+                raise ApiError(403,"browser_session_required")
+            json_body(e)
+            return self.response(201,{"token":self.sessions.issue_cli_token(sid)})
         if method=="POST" and path=="/api/v1/logout":
-            self.sessions.revoke(sid)
+            if e.get("HTTP_AUTHORIZATION"):
+                self.sessions.revoke_cli_token(e["HTTP_AUTHORIZATION"][7:])
+            else:
+                self.sessions.revoke(sid)
             return self.response(200,{"ok":True},[("Set-Cookie","__Host-gi_session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")])
         if method=="GET" and path=="/api/v1/dashboard":
             return self.response(200,{"account":asdict(identity),"workspaces":self.control.workspaces(actor)})
