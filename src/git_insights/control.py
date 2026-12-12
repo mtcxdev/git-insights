@@ -285,6 +285,24 @@ class ControlPlane:
         return {**{k:v for k,v in row.items() if k not in ("lease_hash","lease_until","options")},
                 "command": decode_options(row["options"]).command}
 
+    def list_jobs(self, actor, workspace, authorize, *, limit=100):
+        if not 1 <= limit <= 100:
+            raise ValueError("Invalid job list limit.")
+        repos = self.repositories(actor,workspace,authorize)
+        ids = {r["repository_id"]:r["installation_id"] for r in repos}
+        with self._transaction() as db:
+            self._member(db,actor,workspace)
+            rows = db.execute("SELECT j.* FROM jobs j JOIN repositories r ON "
+                              "r.workspace_id=j.workspace_id AND r.repository_id=j.repository_id "
+                              "WHERE j.workspace_id=? AND r.active=1 ORDER BY j.created_at DESC,j.id LIMIT ?",
+                              (workspace,limit)).fetchall()
+            result = []
+            for row in rows:
+                current = self._repository(db,workspace,row["repository_id"])
+                if ids.get(row["repository_id"]) == current["installation_id"]:
+                    result.append(self._public_job(dict(row)))
+            return result
+
     def get_job(self, actor: int, workspace: str, job: str, authorize: Callable) -> dict:
         return self._read(actor,workspace,job,authorize,False)
 
