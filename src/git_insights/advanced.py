@@ -7,7 +7,7 @@ from statistics import median
 
 from .analytics import author_datetime, churn
 from .github import GitHubError
-from .repository import Repository, Commit
+from .repository import Repository, Commit, GitError
 
 
 def hotspots(repo: Repository, commits: list[Commit], paths=()) -> list[dict]:
@@ -20,11 +20,17 @@ def hotspots(repo: Repository, commits: list[Commit], paths=()) -> list[dict]:
 def health(commits: list[Commit]) -> dict:
     counts = sorted(Counter(c.email.casefold() for c in commits).values(), reverse=True)
     total = len(commits)
+    running = 0
+    half = None
+    for i, count in enumerate(counts, 1):
+        running += count
+        if running * 2 >= total:
+            half = i
+            break
     return {"commits": total, "contributors": len(counts),
             "top_contributor_share": round(counts[0] / total, 4) if total else None,
             "top_three_share": round(sum(counts[:3]) / total, 4) if total else None,
-            "contributors_for_half": next((i for i in range(1, len(counts)+1)
-                                           if sum(counts[:i]) * 2 >= total), None),
+            "contributors_for_half": half,
             "active_days": len({author_datetime(c.date).date() for c in commits})}
 
 
@@ -60,10 +66,7 @@ def releases(repo: Repository) -> list[dict]:
             continue
         try:
             sha = repo.resolve(ref.name)
-        except Exception as exc:
-            from .repository import GitError
-            if not isinstance(exc, GitError):
-                raise
+        except GitError:
             continue
         raw = repo.run("for-each-ref", "--format=%(creatordate:iso-strict)", ref.name).decode().splitlines()
         if len(raw) != 1 or not raw[0]:
