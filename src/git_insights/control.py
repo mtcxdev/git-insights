@@ -372,6 +372,13 @@ class ControlPlane:
         self._repository(db,row["workspace_id"],row["repository_id"])
         return dict(row)
 
+    def leased_job(self, job: str, lease: str) -> dict:
+        """Internal runner callback only; never expose options or leases to public clients."""
+        with self._transaction() as db:
+            row = self._lease(db,job,lease)
+            repo = self._repository(db,row["workspace_id"],row["repository_id"])
+            return {**self._public_job(row),"installation_id":repo["installation_id"]}
+
     def lease_active(self, job: str, lease: str) -> bool:
         with self._transaction() as db:
             try:

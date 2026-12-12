@@ -138,6 +138,38 @@ class SessionStore:
         with self._db() as db:
             db.execute("DELETE FROM sessions WHERE user_id=?",(user,))
 
+    def actor_token(self, user: int, github) -> str:
+        """Trusted dispatcher: use a current session, never a permanent grant.
+
+        Caller shares the API refresh lock. No credential is returned if the
+        actor has no live session. Refresh uses compare-and-swap under SQLite.
+        """
+        from .github import GitHubError
+        with self._db() as db:
+            row = db.execute("SELECT session_hash,ciphertext,expires_at FROM sessions "
+                             "WHERE user_id=? AND expires_at>? ORDER BY expires_at DESC LIMIT 1",
+                             (user,self.clock())).fetchone()
+        if not row:
+            raise GitHubError("Actor session unavailable.",status=401)
+        payload = self._decrypt(row[1])
+        if payload["user_id"] != user:
+            raise GitHubError("Actor session unavailable.",status=401)
+        tokens = UserTokens(**payload["tokens"])
+        if tokens.refresh_expires_at <= self.clock():
+            raise GitHubError("Actor session unavailable.",status=401)
+        if tokens.expires_at <= self.clock()+60:
+            updated = github.refresh(tokens.refresh_token)
+            with self._db() as db:
+                current = db.execute("SELECT ciphertext,expires_at FROM sessions WHERE session_hash=? "
+                                     "AND user_id=? AND expires_at>?",(row[0],user,self.clock())).fetchone()
+                if not current or current[0] != row[1]:
+                    raise GitHubError("Actor session changed.",status=401)
+                db.execute("UPDATE sessions SET ciphertext=?,expires_at=? WHERE session_hash=?",
+                           (self._encrypt({"user_id":user,"tokens":asdict(updated)}),
+                            min(current[1],updated.refresh_expires_at),row[0]))
+            tokens = updated
+        return tokens.access_token
+
     def issue_cli_token(self, sid: str) -> str:
         token = secrets.token_urlsafe(32)
         with self._db() as db:
