@@ -172,6 +172,30 @@ class Repository:
             raise GitError("Revision did not resolve to a commit.")
         return sha
 
+    def tree_stats(self, revision: str, paths: tuple[str, ...] = ()) -> dict:
+        """Count tracked entries in a commit tree without reading blob contents."""
+        sha = self.resolve(revision)
+        raw = self.run("ls-tree", "-r", "-z", "--full-tree", sha, "--", *(() if "." in paths else paths))
+        files = symlinks = submodules = 0
+        for record in raw.split(b"\0"):
+            if not record:
+                continue
+            try:
+                header, path = record.split(b"\t", 1)
+                mode, kind, oid = header.split(b" ")
+                if not path or not valid_oid(decode(oid)):
+                    raise ValueError
+                if kind == b"commit" and mode == b"160000":
+                    submodules += 1
+                elif kind == b"blob":
+                    files += 1
+                    symlinks += int(mode == b"120000")
+                else:
+                    raise ValueError
+            except ValueError as exc:
+                raise GitError("Unexpected Git tree output.") from exc
+        return {"tracked_files": files, "symlinks": symlinks, "submodules": submodules}
+
     def refs(self) -> list[Ref]:
         """Enumerate local branches, remote-tracking refs and tags."""
         raw = self.run("for-each-ref", "--sort=refname",

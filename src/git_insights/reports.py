@@ -52,7 +52,7 @@ class ReportOptions:
         object.__setattr__(self, "paths", tuple(dict.fromkeys(normalize_path(p) for p in self.paths)))
 
 
-def build_report(repo: Repository, options: ReportOptions) -> dict:
+def build_report(repo: Repository, options: ReportOptions, *, remote_metadata: dict | None = None) -> dict:
     """Return the versioned JSON-compatible report; never print or write files."""
     from dataclasses import asdict
 
@@ -68,6 +68,12 @@ def build_report(repo: Repository, options: ReportOptions) -> dict:
             commits = [c for c in commits if needle in c.name.casefold() or needle in c.email.casefold()]
         if options.command == "overview":
             result = analytics.overview(commits)
+            if options.all_refs:
+                result.update(tracked_files=None, symlinks=None, submodules=None)
+            elif snapshot is None:
+                result.update(tracked_files=0, symlinks=0, submodules=0)
+            else:
+                result.update(repo.tree_stats(snapshot, options.paths))
         elif options.command == "contributors":
             result = analytics.contributors(commits)
         elif options.command == "activity":
@@ -76,7 +82,16 @@ def build_report(repo: Repository, options: ReportOptions) -> dict:
             result = analytics.churn(repo, commits, paths=options.paths)
     if isinstance(result, list) and options.limit is not None:
         result = result[:options.limit]
-    return {"schema_version": 1, "command": options.command, "shallow": repo.shallow,
+    context = {"source": "github" if remote_metadata is not None else "local",
+               "github_metadata": remote_metadata,
+               "ref_counts": None}
+    if options.command == "overview" and remote_metadata is None:
+        refs = repo.refs()
+        context["ref_counts"] = {
+            "local_branches": sum(r.name.startswith("refs/heads/") for r in refs),
+            "remote_tracking_branches": sum(r.name.startswith("refs/remotes/") and not r.symbolic_target for r in refs),
+            "tags": sum(r.name.startswith("refs/tags/") for r in refs)}
+    return {"context": context, "schema_version": 1, "command": options.command, "shallow": repo.shallow,
             "head": repo.head, "scope": {"revision": options.revision,
             "resolved_revision": None if options.all_refs or options.command == "refs" else snapshot,
             "all_refs": options.all_refs, "since": options.since.isoformat() if options.since else None,

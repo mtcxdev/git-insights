@@ -28,7 +28,10 @@ def select(commits: list[Commit], since: date | None, until: date | None) -> lis
 def overview(commits: list[Commit]) -> dict:
     dates = sorted(author_datetime(c.date)
                    for c in commits)
-    return {"commits": len(commits),
+    active_days = len({d.date() for d in dates})
+    return {"active_days": active_days,
+            "history_span_days": (dates[-1].date() - dates[0].date()).days if dates else None,
+            "commits": len(commits),
             "contributors": len({c.email.casefold() for c in commits}),
             "first_commit": dates[0].isoformat() if dates else None,
             "last_commit": dates[-1].isoformat() if dates else None}
@@ -37,7 +40,7 @@ def overview(commits: list[Commit]) -> dict:
 def contributors(commits: list[Commit]) -> list[dict]:
     counts = Counter(c.email.casefold() for c in commits)
     names = {}
-    for c in commits:
+    for c in sorted(commits, key=lambda c: (author_datetime(c.date), c.sha), reverse=True):
         names.setdefault(c.email.casefold(), c.name)
     return [{"name": names[email], "email": email, "commits": count}
             for email, count in sorted(counts.items(), key=lambda p: (-p[1], p[0]))]

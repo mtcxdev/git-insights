@@ -90,7 +90,13 @@ def analyze_snapshot(root: Path, request: dict, *, fetch=fetch_snapshot,
     options = ReportOptions(**values)
     if options.revision != revision or options.all_refs or options.command == "refs":
         raise ScanError("Unsupported remote report scope.")
-    return build_report(repo, options)
+    metadata = {"repository_id": info.id, "full_name": info.full_name,
+                "size_kib": info.size_kib, "private": getattr(info, "private", None),
+                "default_branch": getattr(info, "default_branch", None),
+                "archived": getattr(info, "archived", None),
+                "created_at": getattr(info, "created_at", None),
+                "pushed_at": getattr(info, "pushed_at", None)}
+    return build_report(repo, options, remote_metadata=metadata)
 
 
 def main() -> int:

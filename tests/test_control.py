@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -123,7 +124,7 @@ class ControlTests(unittest.TestCase):
         claim = self.cp.claim()
         self.cp.finish(job,claim["lease"],report=self.report())
         self.cp.disconnect(1,self.workspace,8)
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM reports").fetchone()[0],0)
 
     def test_invalidation_removes_jobs(self):
