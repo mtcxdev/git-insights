@@ -10,7 +10,8 @@ from datetime import date
 from pathlib import Path
 
 from .github import GitHubClient, repository_path
-from .reports import ReportOptions, build_report
+from .reports import ReportOptions, build_report, LOCAL_ONLY
+from .advanced import engineering
 from .repository import Repository
 from .scan import ScanError, ScanLimits
 
@@ -88,7 +89,7 @@ def analyze_snapshot(root: Path, request: dict, *, fetch=fetch_snapshot,
             values[key] = date.fromisoformat(values[key])
     values["paths"] = tuple(values.get("paths", ()))
     options = ReportOptions(**values)
-    if options.revision != revision or options.all_refs or options.command == "refs":
+    if options.revision != revision or options.all_refs or options.command in LOCAL_ONLY:
         raise ScanError("Unsupported remote report scope.")
     metadata = {"repository_id": info.id, "full_name": info.full_name,
                 "size_kib": info.size_kib, "private": getattr(info, "private", None),
@@ -96,7 +97,10 @@ def analyze_snapshot(root: Path, request: dict, *, fetch=fetch_snapshot,
                 "archived": getattr(info, "archived", None),
                 "created_at": getattr(info, "created_at", None),
                 "pushed_at": getattr(info, "pushed_at", None)}
-    return build_report(repo, options, remote_metadata=metadata)
+    extra = None
+    if options.command == "engineering":
+        extra = engineering(client_factory(token), owner, name, since=options.since, until=options.until)
+    return build_report(repo, options, remote_metadata=metadata, engineering_data=extra)
 
 
 def main() -> int:

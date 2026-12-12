@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable
 
 from .github_app import AuthorizedRepository, Identity, positive_id
-from .reports import ReportOptions
+from .reports import ReportOptions, LOCAL_ONLY
 
 
 class ControlError(Exception):
@@ -81,7 +81,7 @@ def _hash(value: str) -> str:
 def _options(options: ReportOptions, revision: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("A full commit SHA is required.")
-    if options.all_refs or options.command == "refs" or options.revision not in (None, revision):
+    if options.all_refs or options.command in LOCAL_ONLY or options.revision not in (None, revision):
         raise ValueError("Unsupported remote report scope.")
     values = asdict(options)
     values["revision"] = revision

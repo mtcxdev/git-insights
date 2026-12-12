@@ -19,7 +19,7 @@ from typing import Callable
 
 from .github import repository_path
 from .github_app import AuthorizedRepository, InstallationToken
-from .reports import ReportOptions
+from .reports import ReportOptions, LOCAL_ONLY
 
 
 class ScanError(Exception):
@@ -139,7 +139,7 @@ def scan(repo: AuthorizedRepository, token: InstallationToken, revision: str,
         raise ScanError("Credential scope does not match the requested repository.")
     if token.expires_at <= time.time() + limits.seconds:
         raise ScanError("Scan credential expires too soon.")
-    if options.all_refs or options.command == "refs":
+    if options.all_refs or options.command in LOCAL_ONLY:
         raise ValueError("Remote snapshot scans do not support ref inventory or all-ref history.")
     if options.revision is not None and options.revision != revision:
         raise ValueError("Report revision differs from the authorized snapshot.")

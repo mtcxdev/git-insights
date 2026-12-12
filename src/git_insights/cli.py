@@ -50,6 +50,8 @@ def parser() -> argparse.ArgumentParser:
                    help="Literal root-relative file or directory (repeatable, use /)")
     p.add_argument("--group", choices=["day", "week", "month"], default=None,
                    help="Activity grouping (default: month)")
+    p.add_argument("--base", help="Base revision for compare or branches")
+    p.add_argument("--stale-days", type=positive, default=None, help="Branch inactivity threshold (default: 90)")
     p.add_argument("--limit", type=positive, help="Maximum report rows (default: all)")
     output = p.add_mutually_exclusive_group()
     output.add_argument("--format", dest="output_format", choices=["terminal", "json"], default=None,
@@ -99,10 +101,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.group is not None and args.command != "activity":
             raise ValueError("--group is only supported by activity.")
+        if args.stale_days is not None and args.command != "branches":
+            raise ValueError("--stale-days is only supported by branches.")
         options = ReportOptions(command=args.command, revision=args.revision,
                                 all_refs=args.all_refs, since=args.since, until=args.until,
                                 author=args.author, paths=tuple(args.paths),
-                                group=args.group or "month", limit=args.limit)
+                                group=args.group or "month", limit=args.limit,
+                                base=args.base, stale_days=args.stale_days or 90)
     except ValueError as exc:
         p.error(str(exc))
     try:
