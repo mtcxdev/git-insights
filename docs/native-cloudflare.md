@@ -1,0 +1,11 @@
+# Native Cloudflare job adapter (development only)
+
+The portable Docker smoke CI passed. Native deployment is being developed separately; do not replace the portable API or deploy the native config as a complete application.
+
+cloudflare/jobs.mjs stores jobs in D1, uses a partial unique index for in-flight deduplication, uses queue messages containing only job IDs to mark jobs dispatchable, and atomically claims a job with a hashed expiring lease. Cron re-emits lost notifications and expires abandoned leases. A runner must obtain a fresh authorized repository grant before cloning. The R2 bucket is private: report publication uploads to a unique key, then atomically inserts the pointer and marks the job succeeded with a conditional D1 batch. Reads revalidate actor access, verify object size/hash and recheck membership. Delete triggers enqueue garbage collection; bounded orphan sweeps remove objects older than 24 hours. No public bucket URL or presigned URL is exposed.
+
+native.mjs exposes only separate authenticated internal service and runner routes. It requires a private AUTH service binding with authoritative current GitHub authorization and repository-scoped token issuance. That service is not implemented yet; requests fail closed. The portable runner still uses Compose endpoints and requires an HTTPS native adapter. Cron currently performs dispatch recovery and garbage collection, not periodic repository policy resolution. D1 workspace/session/identity routes, native OAuth and webhook invalidation, R2 exports, schedule management and public dashboard routing are still pending. The proposed initial migration plus dispatch migration are tested on SQLite via Node's local sqlite adapter; this is not a real D1 or R2 integration test.
+
+wrangler.native.jsonc contains placeholder resource names/IDs and binding definitions for development. Do not deploy until AUTH exists, secrets and private ingress are configured and Cloudflare integration tests pass. Configure a private R2 bucket without public access. The gateway in wrangler.jsonc remains unchanged. Source retention and dedicated per-scan isolation requirements are unchanged.
+
+References: Cloudflare D1 database batch API, R2 Workers API, Queues JavaScript API.
