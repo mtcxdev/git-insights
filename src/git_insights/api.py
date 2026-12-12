@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .control import ControlError
 from .exports import FORMATS, export_report
-from .github import GitHubError
+from .github import GitHubError, GitHubClient
 from .reports import ReportOptions
 from .github_app import positive_id
 
@@ -88,8 +88,13 @@ class Application:
         if github.callback_url != origin+"/auth/callback":
             raise ValueError("Callback must match the configured origin.")
         self.control,self.sessions,self.github,self.scheduler=control,sessions,github,scheduler
-        self.origin,self.webhook_secret,self.resolve_revision,self.clock=origin,webhook_secret,resolve_revision,clock
+        self.origin,self.webhook_secret,self.resolve_revision,self.clock=origin,webhook_secret,resolve_revision or self.default_revision,clock
         self.refresh_lock=Lock()
+
+    @staticmethod
+    def default_revision(token, repo):
+        owner,name=repo.full_name.split("/",1)
+        return GitHubClient(token).default_revision(owner,name,repo.repository_id)
 
     @staticmethod
     def response(status,payload,headers=(),content_type="application/json; charset=utf-8"):

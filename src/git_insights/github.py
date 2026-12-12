@@ -14,7 +14,7 @@ BASE = "https://api.github.com"
 API_VERSION = "2026-03-10"
 MAX_BODY = 8 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9_.-]+")
-ENDPOINT = re.compile(r"/(?:repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|repositories/[0-9]+)(?:/(?:pulls|issues|actions/runs|languages))?")
+ENDPOINT = re.compile(r"/(?:repos/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|repositories/[0-9]+)(?:/(?:pulls|issues|actions/runs|languages|commits))?")
 
 
 class GitHubError(Exception):
@@ -248,6 +248,19 @@ class GitHubClient:
     def repository(self, owner: str, name: str) -> RepositoryInfo:
         payload, _ = self._get(BASE + repository_path(owner, name))
         return RepositoryInfo.from_json(payload)
+
+    def default_revision(self, owner: str, name: str, expected_id: int) -> str:
+        info = self.repository(owner,name)
+        if info.id != expected_id:
+            raise GitHubError("Repository identity changed.")
+        payload, _ = self._get(BASE + repository_path(owner,name) + "/commits?" +
+                               urlencode({"sha":info.default_branch,"per_page":1}))
+        if not isinstance(payload,list) or len(payload)!=1:
+            raise GitHubError("Default branch is unavailable.")
+        sha = field(object_value(payload[0]),"sha",str)
+        if not re.fullmatch(r"[a-f0-9]{40}",sha):
+            raise GitHubError("Invalid commit SHA.")
+        return sha
 
     def languages(self, owner: str, name: str) -> dict[str, int]:
         payload, _ = self._get(BASE + repository_path(owner, name) + "/languages")
