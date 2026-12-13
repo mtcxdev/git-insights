@@ -1,76 +1,75 @@
 # Git Insights
 
-An open-source repository intelligence platform for local Git repositories and public or authorized private GitHub repositories.
+Local-first, MIT-licensed Git repository intelligence, with experimental GitHub-backed remote scans and a React dashboard.
 
-**Development status:** The offline CLI and backend scanning components are in development. GitHub REST/App, Linux remote snapshots, API/service, sessions, job dispatch and scheduling modules exist. The full hosted workflow, dashboards and deployment have not been validated or released. See [remote scanner](docs/remote-scanner.md). See [GitHub App setup](docs/github-app.md). See the [implementation plan](docs/implementation-plan.md).
+**Release status:** 0.1.0 development candidate. The offline CLI has passed the cross-platform CI matrix. The portable backend and native Cloudflare adapters are implemented and tested with synthetic fixtures; public hosted service, real GitHub App authentication and production scanner isolation are not validated. Do not use the experimental remote service for untrusted multi-tenant private repositories.
 
-The offline CLI has no runtime Python dependencies and requires no account or API token. The MIT-licensed project has no commercial usage restrictions, paid feature gates or license checks. Voluntary [GitHub sponsorship](https://github.com/sponsors/mtcxdev) is welcome but never required.
+## Install the local CLI
 
-## Architecture
-
-**Runtime:** Python local CLI and in-development GitHub scanning components.
-
-Local CLI → repository adapter → report engine and exports. GitHub REST/App primitives, remote snapshot scanning, service and dispatcher modules are being developed separately. The hosted workflow and UI are not treated as released.
-
-## Capabilities
-
-Inspect local history, contributor activity, churn and refs. Use the documented development interfaces only where implemented; hosted remote scanning is still under development.
-
-## Get started
+Requires Python 3.10 or later and Git on PATH. Use a virtual environment:
 
 ```sh
 git clone --branch foundation https://github.com/mtcxdev/git-insights.git
 cd git-insights
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows cmd: .venv\Scripts\activate.bat
 python -m pip install .
+git-insights --version
 git-insights --help
 ```
 
-## Installation
+The CLI has no runtime Python dependencies and does not need an account or network access for local analysis. No PyPI publication is claimed.
 
-Requires Python 3.10+ and Git on PATH. Install from a checkout:
-
-```sh
-python -m pip install .
-git-insights --help
-```
-
-## Usage
+## Local reports
 
 ```sh
-git-insights overview
+git-insights overview --repo /path/to/repository
 git-insights contributors --limit 10
-git-insights activity --group week --since 2024-01-01
-git-insights churn --limit 20 --repo "/path/to/repository"
-git-insights overview --json
-git-insights overview --revision v1.0
-git-insights contributors --all --author alice
-git-insights churn --path src --path tests --format json
-git-insights refs
+git-insights activity --group week --since 2026-01-01
+git-insights churn --path src --format csv > churn.csv
+git-insights hotspots --limit 20 --format html > hotspots.html
+git-insights compare --base v1.0 --revision HEAD --json
 ```
 
 | Command | Description |
 | --- | --- |
-| overview | Commit count, contributor count, earliest and latest author dates |
-| contributors | Commit counts grouped by case-insensitive author email |
-| activity | Commit counts by UTC day, ISO week or month |
-| churn | Per-path additions, deletions, commit counts and binary changes |
-| refs | Local branches, remote-tracking refs and tags |
+| overview | Commit, contributor and tracked tree metrics |
+| contributors | Contribution counts by normalized author email |
+| activity | UTC day, ISO week or month activity |
+| churn / hotspots | File changes and frequently changed paths |
+| health | Contribution concentration and active days |
+| refs / branches / releases | Local ref, branch and tag inventory |
+| compare | Git revision divergence |
+| engineering | GitHub-only PR, issue and workflow metrics; unavailable offline |
 
-History reports default to commits reachable from HEAD, including merges in commit counts. Use --revision (alias --branch) to select a commit-ish or --all for unique commits reachable from all local refs. No network fetch is performed. --author matches a case-insensitive substring of author name or email. Repeat --path for literal repository-root-relative files or directories using forward slashes. Path-filtered history follows Git's default history simplification; churn includes only matching paths. Ref inventory is independent of history filters. Churn excludes merge diffs and does not follow renames (a rename is a deletion and addition). Shallow history is flagged and may include boundary artifacts in churn. Partial clones are rejected. Date filters are inclusive UTC author dates. Activity includes active periods only. Uncommitted changes are excluded. Empty repositories return empty reports or zero counts.
+Reports support terminal, JSON, CSV, Markdown and standalone HTML. Use --revision or --branch for an explicit snapshot, --all for unique history across local refs, and --author or repeated --path filters on compatible history reports. Local refs, branches, releases and compare are not supported by the remote snapshot scanner.
 
-JSON has a versioned envelope with command, HEAD, shallow status, scope and result. Use --format json or its --json alias. The default terminal format escapes control characters and aligns columns. Usage errors return 2, operational errors return 1, and successful reports return 0. Reports include contributor email addresses and repository paths where relevant; review them before sharing. Git Insights invokes Git with argument arrays, disables external diff/textconv and does not initiate network operations. Use trusted local repositories and keep Git updated.
+Git history includes reachable merge commits; churn excludes merge diffs and treats renames as deletion/addition. Dates are inclusive UTC author dates. Dirty files are ignored. Shallow history is flagged, partial clones are rejected, and resource limits may require narrower scans. See [analytics contract](docs/analytics-contract.md), [advanced analytics](docs/advanced-analytics.md) and [reporting](docs/reporting.md). Report contents can include contributor email addresses and private paths; review before sharing.
+
+## Experimental remote operation
+
+The portable deployment uses a Python API with SQLite, a React dashboard and a separate Linux Git scanner. The native alternative uses Cloudflare Workers, D1, private R2 and Queues with a separately hosted Linux runner. Neither is approved for unrestricted multi-tenant hosting.
+
+- [GitHub App setup](docs/github-app.md)
+- [Portable Docker setup](docs/deployment.md)
+- [Native Cloudflare setup](docs/native-deployment.md)
+- [HTTP API and remote CLI](docs/api.md)
+- [Scheduling](docs/scheduling.md)
+- [Hosted operations and privacy](docs/hosted-operations.md)
+- [Security review and release blockers](docs/security-compatibility.md)
+- [Release checklist](docs/release.md)
 
 ## Development
 
 ```sh
 python -m pip install -e .
 python -m unittest discover -s tests -v
+python scripts/benchmark.py --commits 1000 --files 200 --repeats 1
 ```
 
-CI covers Linux, Windows and macOS with a representative Python version matrix. The shared Git engine supports explicit revisions, all-ref history, ref enumeration, root-relative literal path filters, bare repositories and linked worktrees. These library features are exposed through the CLI. The reusable ReportOptions and build_report API orchestrate reports without printing; the hosted scanner will reuse this contract. Churn batches up to 128 commits per Git process. Git commands have a 120-second timeout and a 64 MiB stdout limit by default; large histories can exceed these limits and need narrower scans. Full streaming aggregation and benchmark validation are deferred to later checkpoints.
+Install the optional server/deploy extras to exercise authenticated API and service tests. For the dashboard, run npm install and npm run build in web/. CI covers Python 3.10, 3.12 and 3.14 on representative Linux, macOS and Windows runners; native Worker fixtures, container startup and Chromium checks run on Linux. See [implementation plan](docs/implementation-plan.md) for checkpoint scope. Do not commit credentials.
 
-MIT licensed. See [LICENSE](LICENSE).
+## License and support
 
-## Support development
-
-This project is MIT licensed. All implemented functionality is available without a donation, paid tier or license check. If it helps you, consider [sponsoring mtcxdev on GitHub](https://github.com/sponsors/mtcxdev) to support maintenance, documentation and future improvements. Sponsorship is entirely optional.
+[MIT](LICENSE). No paid feature gates, billing, license activation or commercial-use restriction. [GitHub sponsorship](https://github.com/sponsors/mtcxdev) is entirely optional. See [SECURITY.md](SECURITY.md) to report a vulnerability privately.

@@ -1,0 +1,31 @@
+name: Package verification
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install build twine setuptools wheel
+      - run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/build-one"
+          python -m build --no-isolation --outdir "$RUNNER_TEMP/build-two"
+          python -m twine check "$RUNNER_TEMP"/build-one/*
+          python scripts/check-package.py "$RUNNER_TEMP/build-one" "$RUNNER_TEMP/build-two"
+          python -m venv "$RUNNER_TEMP/gi-wheel"
+          "$RUNNER_TEMP/gi-wheel/bin/python" -m pip install --no-deps "$RUNNER_TEMP"/build-one/*.whl
+          "$RUNNER_TEMP/gi-wheel/bin/git-insights" --version
+          "$RUNNER_TEMP/gi-wheel/bin/python" -m unittest discover -s tests -p 'test_exports.py' -v
+          "$RUNNER_TEMP/gi-wheel/bin/git-insights" overview --repo . --json

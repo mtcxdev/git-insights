@@ -6,7 +6,7 @@ const origin="http://127.0.0.1:4173";
 const sha="a".repeat(40),w="1".repeat(32),other="2".repeat(32);
 try{
  for(const viewport of [{width:1440,height:900},{width:390,height:844}]){
-  const context=await browser.newContext({viewport,reducedMotion:"reduce"});
+  const context=await browser.newContext({viewport,reducedMotion:"reduce",colorScheme:"light"});
   const page=await context.newPage();
   const errors=[];page.on("pageerror",error=>errors.push(error.message));
   let unauthorized=false,deleteCalled=false;
@@ -24,7 +24,7 @@ try{
   });
   await page.goto(origin+"/");
   await page.getByRole("heading",{name:"Overview",exact:true}).waitFor();
-  await page.getByText("fixture/private",{exact:true}).first().waitFor();
+  await page.locator(".repo-row").filter({hasText:"fixture/private"}).waitFor();
   const mobile=viewport.width<760;
   if(mobile){
    await page.getByRole("button",{name:"Toggle navigation"}).click();
@@ -35,7 +35,7 @@ try{
   await page.getByLabel("Workspace",{exact:true}).selectOption(other);
   if(mobile)await page.getByRole("button",{name:"Close navigation"}).click();
   await page.getByText("No repositories found",{exact:true}).waitFor();
-  assert.equal(await page.getByText("fixture/private",{exact:true}).count(),0);
+  assert.equal(await page.locator(".repo-row").filter({hasText:"fixture/private"}).count(),0);
   await page.getByRole("button",{name:"Use dark theme"}).click();
   assert.equal(await page.locator("html").getAttribute("data-theme"),"dark");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Page overflows viewport");
