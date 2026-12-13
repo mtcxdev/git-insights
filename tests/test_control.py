@@ -5,7 +5,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from git_insights.control import ControlError, ControlPlane
+from git_insights.control import CapacityError, ControlError, ControlPlane
 from git_insights.github_app import AuthorizedRepository, Identity, OAuthAttempt, UserTokens
 from git_insights.reports import ReportOptions
 from git_insights.sessions import SessionStore
@@ -70,6 +70,39 @@ class ControlTests(unittest.TestCase):
             self.cp.get_job(2,self.workspace,job,self.authorize)
         with self.assertRaises(ControlError):
             self.cp.repositories(2,self.workspace,self.authorize)
+
+    def test_queue_capacity_and_existing_dedup(self):
+        first = self.enqueue()
+        for i in range(1,30):
+            self.cp.enqueue(1,self.workspace,8,f"{i:040x}",ReportOptions(),self.authorize)
+        self.assertEqual(self.enqueue(),first)
+        with self.assertRaises(CapacityError):
+            self.cp.enqueue(1,self.workspace,8,"f"*40,ReportOptions(),self.authorize)
+
+    def test_same_repository_concurrency(self):
+        self.enqueue()
+        self.cp.enqueue(1,self.workspace,8,"b"*40,ReportOptions(),self.authorize)
+        first = self.cp.claim()
+        self.assertIsNone(self.cp.claim())
+        self.cp.finish(first["id"],first["lease"],error_code="scan_failed")
+        self.assertIsNotNone(self.cp.claim())
+
+    def test_request_budget(self):
+        self.assertTrue(self.cp.consume_request(1,limit=2))
+        self.assertTrue(self.cp.consume_request(1,limit=2))
+        self.assertFalse(self.cp.consume_request(1,limit=2))
+        self.assertTrue(self.cp.consume_request(2,limit=2))
+        self.now+=60
+        self.assertTrue(self.cp.consume_request(1,limit=2))
+
+    def test_terminal_report_retention(self):
+        job=self.enqueue()
+        claim=self.cp.claim()
+        self.cp.finish(job,claim["lease"],report=self.report())
+        self.now+=31*86400
+        self.assertEqual(self.cp.maintain(),1)
+        with self.assertRaises(ControlError):
+            self.cp.get_report(1,self.workspace,job,self.authorize)
 
     def test_claim_once(self):
         self.enqueue()
