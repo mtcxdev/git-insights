@@ -191,6 +191,20 @@ class Application:
             else:
                 self.sessions.revoke(sid)
             return self.response(200,{"ok":True},[("Set-Cookie","__Host-gi_session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")])
+        if method=="DELETE" and path=="/api/v1/account":
+            if e.get("HTTP_AUTHORIZATION"):
+                raise ApiError(403,"browser_session_required")
+            if json_body(e).get("confirm")!="DELETE":
+                raise ApiError(400,"confirmation_required")
+            self.control.delete_account(actor)
+            self.sessions.revoke_user(actor)
+            return self.response(200,{"ok":True},[("Set-Cookie","__Host-gi_session=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")])
+        match=re.fullmatch(r"/api/v1/workspaces/("+ID+r")",path)
+        if method=="DELETE" and match:
+            if json_body(e).get("confirm")!="DELETE":
+                raise ApiError(400,"confirmation_required")
+            self.control.delete_workspace(actor,match[1])
+            return self.response(200,{"ok":True})
         if method=="GET" and path=="/api/v1/dashboard":
             return self.response(200,{"account":asdict(identity),"workspaces":self.control.workspaces(actor)})
         if path=="/api/v1/workspaces" and method=="POST":
@@ -213,6 +227,12 @@ class Application:
             self.control.connect_repository(actor,workspace,positive_id(data["installation_id"]),
                                             positive_id(data["repository_id"]),authorize)
             return self.response(201,{"ok":True})
+        match=re.fullmatch(r"repositories/([1-9][0-9]*)",rest)
+        if method=="DELETE" and match:
+            if json_body(e).get("confirm")!="DELETE":
+                raise ApiError(400,"confirmation_required")
+            self.control.disconnect(actor,workspace,int(match[1]))
+            return self.response(200,{"ok":True})
         if method=="POST" and rest=="jobs":
             data=json_body(e)
             rid=positive_id(data["repository_id"])

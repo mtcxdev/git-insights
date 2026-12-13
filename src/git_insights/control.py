@@ -472,6 +472,35 @@ class ControlPlane:
                        "not_before=?,updated_at=? WHERE id=?",(now+delay,now,job))
             return True
 
+    def delete_workspace(self, actor, workspace):
+        with self._transaction() as db:
+            self._member(db,actor,workspace,("owner",))
+            db.execute("DELETE FROM workspaces WHERE id=?",(workspace,))
+
+    def delete_account(self, actor):
+        """Delete owned workspaces and actor-created jobs; preserve other owners' workspaces."""
+        positive_id(actor)
+        with self._transaction() as db:
+            db.execute("DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM members "
+                       "WHERE user_id=? AND role='owner')",(actor,))
+            db.execute("DELETE FROM jobs WHERE requested_by=?",(actor,))
+            db.execute("DELETE FROM members WHERE user_id=?",(actor,))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schedules'").fetchone():
+                db.execute("DELETE FROM schedules WHERE actor=?",(actor,))
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone():
+                db.execute("DELETE FROM sessions WHERE user_id=?",(actor,))
+            db.execute("DELETE FROM api_budget WHERE actor=?",(actor,))
+            db.execute("DELETE FROM users WHERE id=?",(actor,))
+
+    def operational_summary(self):
+        """Aggregate counters only. Operator interface, not a public endpoint."""
+        with self._transaction() as db:
+            counts={r["status"]:r["n"] for r in db.execute("SELECT status,count(*) n FROM jobs GROUP BY status")}
+            oldest=db.execute("SELECT min(created_at) FROM jobs WHERE status='queued'").fetchone()[0]
+            return {"jobs":{s:counts.get(s,0) for s in ("queued","running","succeeded","failed","cancelled")},
+                    "oldest_queue_seconds":max(0,int(self.clock()-oldest)) if oldest is not None else 0,
+                    "reports":db.execute("SELECT count(*) FROM reports").fetchone()[0]}
+
     def disconnect(self, actor: int, workspace: str, repository: int) -> None:
         with self._transaction() as db:
             self._member(db,actor,workspace,("owner",))

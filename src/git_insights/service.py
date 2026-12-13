@@ -40,6 +40,7 @@ class Service(Application):
     def schedule_tick(self):
         self.sessions.prune()
         self.control.maintain()
+        print(json.dumps({"event":"maintenance",**self.control.operational_summary()}),flush=True)
         self.scheduler.tick(self.actor_authorize,
                             lambda actor,repo:self.default_revision(self.actor_token(actor),repo))
 

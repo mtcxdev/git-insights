@@ -90,6 +90,18 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    const membership=async(w,write=false,owner=false)=>{const row=await stmt("SELECT role FROM members WHERE workspace_id=? AND user_id=?",w,actor).first();if(!row||write&&row.role==="viewer"||owner&&row.role!=="owner")throw new JobError(404,"resource_unavailable");return row.role;};
    if(method==="POST"&&path==="/api/v1/logout"){await sessions.revoke(await sha256(credential),bearer);return json({ok:true},200,{"Set-Cookie":setCookie("__Host-gi_session","",0)});}
    if(method==="POST"&&path==="/api/v1/cli-token"){if(bearer)throw new JobError(403,"browser_session_required");await body(request);return json({token:await sessions.cli(session)},201);}
+   if(method==="DELETE"&&path==="/api/v1/account"){
+    if(bearer)throw new JobError(403,"browser_session_required");
+    if((await body(request)).confirm!=="DELETE")throw new JobError(400,"confirmation_required");
+    await db.batch([stmt("DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM members WHERE user_id=? AND role='owner')",actor),stmt("DELETE FROM jobs WHERE requested_by=?",actor),stmt("DELETE FROM schedules WHERE actor=?",actor),stmt("DELETE FROM members WHERE user_id=?",actor),stmt("DELETE FROM users WHERE id=?",actor)]);
+    return json({ok:true},200,{"Set-Cookie":setCookie("__Host-gi_session","",0)});
+   }
+   let deleteMatch=path.match(new RegExp("^/api/v1/workspaces/("+ID+")$"));
+   if(method==="DELETE"&&deleteMatch){
+    if((await body(request)).confirm!=="DELETE")throw new JobError(400,"confirmation_required");
+    const result=await stmt("DELETE FROM workspaces WHERE id=? AND EXISTS(SELECT 1 FROM members WHERE workspace_id=? AND user_id=? AND role='owner')",deleteMatch[1],deleteMatch[1],actor).run();
+    if(!result.meta.changes)throw new JobError(404,"resource_unavailable");return json({ok:true});
+   }
    if(method==="GET"&&path==="/api/v1/dashboard")return json({account:identity,workspaces:(await stmt("SELECT w.*,m.role FROM workspaces w JOIN members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.created_at,w.id",actor).all()).results});
    if(method==="POST"&&path==="/api/v1/workspaces"){
     const {name}=await body(request);if(typeof name!=="string"||!name.trim()||name.trim().length>100||/[\x00-\x1f\x7f]/.test(name))throw new JobError(400,"invalid_name");
@@ -117,7 +129,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     if(!result.meta.changes)throw new JobError(409,"connection_changed");return json({ok:true},201);
    }
    match=rest.match(/^repositories\/([1-9]\d*)$/);
-   if(method==="DELETE"&&match){await membership(w,true,true);await stmt("DELETE FROM repositories WHERE workspace_id=? AND repository_id=? AND EXISTS(SELECT 1 FROM members WHERE workspace_id=? AND user_id=? AND role='owner')",w,requirePositive(Number(match[1])),w,actor).run();return json({ok:true});}
+   if(method==="DELETE"&&match){if((await body(request)).confirm!=="DELETE")throw new JobError(400,"confirmation_required");await membership(w,true,true);await stmt("DELETE FROM repositories WHERE workspace_id=? AND repository_id=? AND EXISTS(SELECT 1 FROM members WHERE workspace_id=? AND user_id=? AND role='owner')",w,requirePositive(Number(match[1])),w,actor).run();return json({ok:true});}
    if(rest==="schedules"&&method==="GET")return json(await new Schedules(env).list(actor,w,authorize));
    if(rest==="schedules"&&method==="POST"){const data=await body(request);return json({id:await new Schedules(env).create(actor,w,requirePositive(data.repository_id),data,authorize)},201);}
    match=rest.match(new RegExp("^schedules/("+ID+")/disable$"));
