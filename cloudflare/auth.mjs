@@ -21,12 +21,18 @@ export class Github{
   if(!response.ok)throw new JobError(response.status===429||response.headers.get("retry-after")||response.headers.get("x-ratelimit-remaining")==="0"?503:[401,403,404].includes(response.status)?403:502,"github_unavailable");
   return response.json();
  }
- async exchange(code,verifier){
-  const response=await this.fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"error",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,client_secret:this.env.GITHUB_CLIENT_SECRET,code,code_verifier:verifier,redirect_uri:this.env.PUBLIC_ORIGIN+"/auth/callback"}),signal:AbortSignal.timeout(15000)});
+ async exchange(code,verifier){return this.exchangeToken({code,code_verifier:verifier,redirect_uri:this.env.PUBLIC_ORIGIN+"/auth/callback"});}
+ async refresh(refresh_token){return this.exchangeToken({grant_type:"refresh_token",refresh_token});}
+ async exchangeToken(params){
+  const response=await this.fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"error",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,client_secret:this.env.GITHUB_CLIENT_SECRET,...params}),signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new JobError(403,"login_failed");
   const data=await response.json();
   if(data.error||!validToken(data.access_token)||!positive(data.expires_in))throw new JobError(403,"login_failed");
-  return {access_token:data.access_token,expires_at:this.clock()+Math.min(data.expires_in,28800)};
+  const tokens={access_token:data.access_token,expires_at:this.clock()+Math.min(data.expires_in,28800)};
+  if(validToken(data.refresh_token)&&positive(data.refresh_token_expires_in)){
+   tokens.refresh_token=data.refresh_token;tokens.refresh_expires_at=this.clock()+data.refresh_token_expires_in;
+  }
+  return tokens;
  }
  async identity(token){const data=await this.request("/user",token);if(!positive(data.id)||typeof data.login!=="string")throw new JobError(502,"github_unavailable");return {id:data.id,login:data.login};}
  async list(path,key,token){
@@ -86,7 +92,7 @@ export class Github{
  }
 }
 export class Sessions{
- constructor(env,clock=nowSeconds){this.db=env.DB;this.vault=new Vault(env.SESSION_KEY);this.clock=clock;this.env=env;}
+ constructor(env,clock=nowSeconds,github=new Github(env)){this.db=env.DB;this.vault=new Vault(env.SESSION_KEY);this.clock=clock;this.env=env;this.github=github;}
  stmt(sql,...args){return this.db.prepare(sql).bind(...args);}
  async begin(){
   const state=random(),browser=random(),verifier=random(),hash=await sha256(state),browserHash=await sha256(browser);
@@ -103,14 +109,39 @@ export class Sessions{
   return (await this.vault.open(row.ciphertext,"oauth:"+hash+":"+bh)).verifier;
  }
  async create(identity,tokens){
-  const sid=random(),hash=await sha256(sid),expires=Math.min(tokens.expires_at,this.clock()+28800);
+  const sid=random(),hash=await sha256(sid),expires=Math.min(tokens.refresh_expires_at??tokens.expires_at,this.clock()+30*86400);
   if(expires<=this.clock())throw new JobError(403,"login_failed");
-  await this.db.batch([this.stmt("INSERT INTO users(id,login) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET login=excluded.login",identity.id,identity.login),this.stmt("INSERT INTO sessions VALUES(?,?,?,?)",hash,identity.id,await this.vault.seal(tokens,"session:"+hash+":"+identity.id),expires)]);
+  await this.db.batch([this.stmt("INSERT INTO users(id,login) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET login=excluded.login",identity.id,identity.login),this.stmt("INSERT INTO sessions(session_hash,user_id,ciphertext,expires_at) VALUES(?,?,?,?)",hash,identity.id,await this.vault.seal(tokens,"session:"+hash+":"+identity.id),expires)]);
   return {sid,expires};
  }
  async unpack(row){
   if(!row)throw new JobError(401,"authentication_required");
-  const tokens=await this.vault.open(row.ciphertext,"session:"+row.session_hash+":"+row.user_id);
+  const context="session:"+row.session_hash+":"+row.user_id;
+  let tokens=await this.vault.open(row.ciphertext,context);
+  if(row.refresh_lock){
+   // A crashed refresh cannot safely replay a possibly consumed rotating token.
+   if(row.refresh_started<=this.clock()-120){
+    await this.stmt("DELETE FROM sessions WHERE session_hash=? AND refresh_lock=?",row.session_hash,row.refresh_lock).run();
+    throw new JobError(401,"authentication_required");
+   }
+   throw new JobError(503,"refresh_in_progress");
+  }
+  if(tokens.expires_at<=this.clock()+60&&validToken(tokens.refresh_token)&&tokens.refresh_expires_at>this.clock()){
+   const lock=random(),now=this.clock();
+   const claim=await this.stmt("UPDATE sessions SET refresh_lock=?,refresh_started=? WHERE session_hash=? AND ciphertext=? AND refresh_lock IS NULL AND expires_at>?",lock,now,row.session_hash,row.ciphertext,now).run();
+   if(!claim.meta.changes)throw new JobError(503,"refresh_in_progress");
+   try{
+    const next=await this.github.refresh(tokens.refresh_token);
+    if(!validToken(next.access_token)||next.expires_at<=this.clock()||!validToken(next.refresh_token)||next.refresh_expires_at<=this.clock())throw new JobError(401,"authentication_required");
+    const expires=Math.min(row.expires_at,next.refresh_expires_at);
+    const result=await this.stmt("UPDATE sessions SET ciphertext=?,expires_at=?,refresh_lock=NULL,refresh_started=NULL WHERE session_hash=? AND refresh_lock=? AND expires_at>?",await this.vault.seal(next,context),expires,row.session_hash,lock,this.clock()).run();
+    if(!result.meta.changes)throw new JobError(401,"authentication_required");
+    tokens=next;row.expires_at=expires;
+   }catch{
+    await this.stmt("DELETE FROM sessions WHERE session_hash=? AND refresh_lock=?",row.session_hash,lock).run();
+    throw new JobError(401,"authentication_required");
+   }
+  }
   if(!validToken(tokens.access_token)||tokens.expires_at<=this.clock())throw new JobError(401,"authentication_required");
   return {actor:row.user_id,token:tokens.access_token,hash:row.session_hash,expires:row.expires_at};
  }

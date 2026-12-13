@@ -10,7 +10,7 @@ import {JobError} from "./jobs.mjs";
 function fixture(){
  const db=new DatabaseSync(":memory:");
  db.exec("PRAGMA foreign_keys=ON");
- for(const name of ["0001_initial.sql","0002_dispatch.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+ for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
  function bind(sql,args=[]){return {sql,args,bind:(...values)=>bind(sql,values),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})};}
  const DB={prepare:sql=>bind(sql),batch:async statements=>{db.exec("BEGIN");try{const rows=statements.map(s=>({meta:{changes:Number(db.prepare(s.sql).run(...s.args).changes)}}));db.exec("COMMIT");return rows;}catch(e){db.exec("ROLLBACK");throw e;}}};
  const origin="https://example.test",env={DB,PUBLIC_ORIGIN:origin,SESSION_KEY:b64(new Uint8Array(32).fill(9)),GITHUB_CLIENT_ID:"fixture",GITHUB_APP_ID:"7",GITHUB_WEBHOOK_SECRET:"fixture-secret",AUTH_BROKER_SECRET:"s".repeat(40),SCAN_QUEUE:{send:async()=>{}}};

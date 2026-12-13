@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from datetime import date
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler
+from urllib.parse import urlsplit
 
 from .github import NoRedirect
 from .github_app import AuthorizedRepository, InstallationToken
@@ -14,18 +16,48 @@ from .reports import ReportOptions
 from .scan import scan, ScanLimits
 
 
-def main():
-    secret=os.environ["GI_RUNNER_SECRET"]
-    # Fixed Compose service endpoint, never a URL supplied by a job.
-    opener=build_opener(NoRedirect(),ProxyHandler({}))
-    def request(path,payload,timeout=90):
-        req=Request("http://api:8080/internal/"+path,data=json.dumps(payload).encode(),
-                    headers={"Authorization":"Bearer "+secret,"Content-Type":"application/json"},method="POST")
-        with opener.open(req,timeout=timeout) as response:
+class RunnerClient:
+    def __init__(self, secret, origin=None, access_id=None, access_secret=None):
+        if not isinstance(secret,str) or not re.fullmatch(r"[!-~]{32,512}",secret):
+            raise ValueError("Invalid runner credential.")
+        self.headers={"Authorization":"Bearer "+secret,"Content-Type":"application/json"}
+        self.native=bool(origin)
+        if self.native:
+            parts=urlsplit(origin)
+            if parts.scheme!="https" or not parts.hostname or parts.username or parts.password or parts.path not in ("","/") or parts.query or parts.fragment:
+                raise ValueError("Native runner requires a fixed HTTPS origin.")
+            if not access_id or not access_secret:
+                raise ValueError("Native runner requires Cloudflare Access service credentials.")
+            self.headers.update({"CF-Access-Client-Id":access_id,"CF-Access-Client-Secret":access_secret})
+            self.origin=origin.rstrip("/")
+        else:
+            self.origin="http://api:8080"
+        self.opener=build_opener(NoRedirect(),ProxyHandler({}))
+
+    def request(self,path,payload,timeout=90):
+        if path=="claim":
+            route="/runner/claim" if self.native else "/internal/claim"
+        else:
+            match=re.fullmatch(r"jobs/([a-f0-9]{32})/(active|finish)",path)
+            if not match:
+                raise ValueError("Invalid runner path.")
+            if self.native:
+                route="/runner/"+match[2]
+                payload={**payload,"job_id":match[1]}
+            else:
+                route="/internal/"+path
+        req=Request(self.origin+route,data=json.dumps(payload).encode(),headers=self.headers,method="POST")
+        with self.opener.open(req,timeout=timeout) as response:
             raw=response.read(20*1024*1024+1)
         if len(raw)>20*1024*1024:
             raise ValueError("Runner response exceeded limit.")
         return json.loads(raw)
+
+
+def main():
+    client=RunnerClient(os.environ["GI_RUNNER_SECRET"],os.environ.get("GI_NATIVE_ORIGIN"),
+                        os.environ.get("GI_ACCESS_CLIENT_ID"),os.environ.get("GI_ACCESS_CLIENT_SECRET"))
+    request=client.request
     scratch=Path("/scratch")
     limits=ScanLimits()
     while True:
