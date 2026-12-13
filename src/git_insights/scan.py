@@ -89,13 +89,19 @@ def supervise(command: list[str], payload: bytes, root: Path, limits: ScanLimits
             fd = proc.stdin.fileno()
             os.set_blocking(fd, False)
             offset = 0
+            next_disk_check = 0.0
             while True:
                 if cancelled():
                     raise ScanCancelled("Scan cancelled.")
                 if time.monotonic() >= deadline:
                     raise ScanError("Scan exceeded its time limit.")
-                if directory_size(root) > limits.disk_bytes:
-                    raise ScanError("Scan exceeded its disk budget.")
+                # Hard aggregate disk quota is enforced by the container tmpfs.
+                # Avoid walking a large tree twenty times per second.
+                now = time.monotonic()
+                if now >= next_disk_check:
+                    if directory_size(root) > limits.disk_bytes:
+                        raise ScanError("Scan exceeded its disk budget.")
+                    next_disk_check = now + 0.5
                 if output.fileno() >= 0 and os.fstat(output.fileno()).st_size > limits.report_bytes:
                     raise ScanError("Scan exceeded its report size limit.")
                 if offset < len(payload):

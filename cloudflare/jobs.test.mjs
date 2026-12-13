@@ -8,7 +8,7 @@ import worker from "./native.mjs";
 function fixture(){
   const db=new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys=ON");
-  for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+  for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
   const w="a".repeat(32),other="b".repeat(32),sha="c".repeat(40);
   db.exec("INSERT INTO users VALUES(1,'owner'),(2,'other'); INSERT INTO workspaces VALUES('"+w+"','Team',0),('"+other+"','Other',0); INSERT INTO members VALUES('"+w+"',1,'owner'),('"+other+"',2,'owner'); INSERT INTO repositories VALUES('"+w+"',8,7,'owner/repo',1);");
   function bind(sql,args=[]){
@@ -76,4 +76,22 @@ test("native routes reject absent service or runner credentials",async()=>{
   assert.equal((await worker.fetch(req("/runner/claim"),f.env)).status,404);
   assert.equal((await worker.fetch(req("/runner/claim",f.env.SERVICE_SECRET),f.env)).status,404);
   assert.equal((await worker.fetch(req("/api/v1/dashboard",f.env.SERVICE_SECRET),f.env)).status,404);
+});
+
+test("repository concurrency blocks a different revision until the lease completes",async()=>{
+ const f=fixture(),a=await f.submit(),b=await f.jobs.submit(1,f.w,8,"d".repeat(40),{},f.authorize);
+ await f.jobs.ready(a);await f.jobs.ready(b);const c=await f.jobs.claim();assert.ok(c);
+ assert.equal(await f.jobs.claim(),null);await f.jobs.fail(c.id,c.lease);assert.ok(await f.jobs.claim());
+});
+test("queue admission cap preserves deduplication",async()=>{
+ const f=fixture(),first=await f.submit();
+ for(let i=1;i<30;i++)await f.jobs.submit(1,f.w,8,i.toString(16).padStart(40,"0"),{},f.authorize);
+ assert.equal(await f.submit(),first);
+ await assert.rejects(f.jobs.submit(1,f.w,8,"f".repeat(40),{},f.authorize),e=>e instanceof JobError&&e.status===429);
+});
+test("retention removes completed jobs and queues private object deletion",async()=>{
+ const f=fixture(),id=await f.submit();await f.jobs.ready(id);const c=await f.jobs.claim();
+ await f.jobs.publish(id,c.lease,f.report,f.authorize);f.advance(31*86400);
+ await f.jobs.recover();await f.jobs.garbageCollect();assert.equal(f.objects.size,0);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM jobs").get().n,0);
 });

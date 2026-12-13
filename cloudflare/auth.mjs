@@ -14,9 +14,10 @@ export class Vault{
  async open(value,context){const [iv,data]=value.split(".");return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv),additionalData:enc.encode(context)},await this.key(),unb64(data))));}
 }
 export class Github{
- constructor(env,transport=fetch,clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);if(!positive(this.id))throw new JobError(503,"github_not_configured");}
+ constructor(env,transport=fetch,clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);this.remaining=40;if(!positive(this.id))throw new JobError(503,"github_not_configured");}
  async request(path,token,payload){
   if(!/^\/(?:user|user\/installations(?:\/[1-9]\d*\/repositories)?|app\/installations\/[1-9]\d*(?:\/access_tokens)?|repositories\/[1-9]\d*(?:\/commits)?)(?:\?[^#]*)?$/.test(path))throw new JobError(500,"invalid_github_route");
+  if(--this.remaining<0)throw new JobError(503,"github_request_budget");
   const response=await this.fetch("https://api.github.com"+path,{method:payload?"POST":"GET",redirect:"error",headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2026-03-10","User-Agent":"git-insights","Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new JobError(response.status===429||response.headers.get("retry-after")||response.headers.get("x-ratelimit-remaining")==="0"?503:[401,403,404].includes(response.status)?403:502,"github_unavailable");
   return response.json();

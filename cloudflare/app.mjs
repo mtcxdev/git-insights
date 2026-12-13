@@ -83,6 +83,8 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(bearer&&!auth.startsWith("Bearer "))throw new JobError(401,"authentication_required");
    if(!bearer&&method!=="GET"&&request.headers.get("Origin")!==env.PUBLIC_ORIGIN)throw new JobError(403,"origin_required");
    const credential=bearer?auth.slice(7):cookie(request,"__Host-gi_session"),session=await sessions.session(credential,bearer),actor=session.actor,token=session.token;
+   const budget=await stmt("INSERT INTO api_budget VALUES(?,?,1) ON CONFLICT(actor,bucket) DO UPDATE SET requests=MIN(requests+1,121) RETURNING requests",actor,Math.floor(nowSeconds()/60)).first();
+   if(budget.requests>120)return json({error:"rate_limited"},429,{"Retry-After":"60"});
    const identity=await github.identity(token);if(identity.id!==actor)throw new JobError(401,"authentication_required");
    const authorize=(uid,iid,rid)=>{if(uid!==actor)throw new JobError(403,"identity_mismatch");return github.authorize(token,actor,iid,rid);};
    const membership=async(w,write=false,owner=false)=>{const row=await stmt("SELECT role FROM members WHERE workspace_id=? AND user_id=?",w,actor).first();if(!row||write&&row.role==="viewer"||owner&&row.role!=="owner")throw new JobError(404,"resource_unavailable");return row.role;};
@@ -146,6 +148,6 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    }
    throw new JobError(404,"not_found");
   }catch(error){return error instanceof JobError?json({error:error.code},error.status):json({error:"internal_error"},500);}
- },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await new Schedules(env).tick(sessions,githubFactory(env));}};
+ },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await env.DB.prepare("DELETE FROM api_budget WHERE bucket<?").bind(Math.floor(nowSeconds()/60)-60).run();await new Schedules(env).tick(sessions,githubFactory(env));}};
 }
 export default application();

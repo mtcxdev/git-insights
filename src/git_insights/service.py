@@ -39,6 +39,7 @@ class Service(Application):
 
     def schedule_tick(self):
         self.sessions.prune()
+        self.control.maintain()
         self.scheduler.tick(self.actor_authorize,
                             lambda actor,repo:self.default_revision(self.actor_token(actor),repo))
 

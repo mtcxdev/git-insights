@@ -12,7 +12,7 @@ from http import HTTPStatus
 from threading import Lock
 from urllib.parse import parse_qs, urlsplit
 
-from .control import ControlError
+from .control import ControlError, CapacityError
 from .exports import FORMATS, export_report
 from .github import GitHubError, GitHubClient
 from .reports import ReportOptions
@@ -106,6 +106,8 @@ class Application:
             status,raw,headers=self.route(environ)
         except ApiError as exc:
             status,raw,headers=self.response(exc.status,{"error":exc.code})
+        except CapacityError:
+            status,raw,headers=self.response(429,{"error":"queue_capacity"},[("Retry-After","60")])
         except ControlError:
             status,raw,headers=self.response(404,{"error":"resource_unavailable"})
         except GitHubError as exc:
@@ -142,6 +144,8 @@ class Application:
                 if not self.sessions.replace_tokens(sid,tokens.refresh_token,updated):
                     raise ApiError(401,"authentication_required")
                 tokens=updated
+        if not self.control.consume_request(uid):
+            raise ApiError(429,"rate_limited")
         identity=self.github.identity(tokens.access_token)
         if identity.id!=uid:
             self.sessions.revoke(sid)

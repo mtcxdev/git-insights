@@ -65,6 +65,11 @@ CREATE TABLE IF NOT EXISTS reports (
  job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
  payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS api_budget (
+ actor INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ bucket INTEGER NOT NULL, requests INTEGER NOT NULL, PRIMARY KEY(actor,bucket)
+);
+CREATE INDEX IF NOT EXISTS api_budget_expiry ON api_budget(bucket);
 CREATE TABLE IF NOT EXISTS deliveries (
  id TEXT PRIMARY KEY, digest TEXT NOT NULL UNIQUE, created_at REAL NOT NULL
 );
@@ -289,11 +294,22 @@ class ControlPlane:
             if db.execute("SELECT count(*) FROM jobs WHERE "+active+" AND "+where,args).fetchone()[0] >= limit:
                 raise CapacityError("Scan queue capacity reached.")
 
+    def consume_request(self, actor: int, *, limit=120) -> bool:
+        if type(limit) is not int or not 1 <= limit <= 10000:
+            raise ValueError("Invalid request budget.")
+        with self._transaction() as db:
+            bucket = int(self.clock()) // 60
+            row = db.execute("INSERT INTO api_budget VALUES(?,?,1) ON CONFLICT(actor,bucket) "
+                             "DO UPDATE SET requests=MIN(requests+1,?) RETURNING requests",
+                             (actor,bucket,limit+1)).fetchone()
+            return row[0] <= limit
+
     def maintain(self, *, retention_days=30, limit=100):
         if not 1<=retention_days<=365 or not 1<=limit<=500:
             raise ValueError("Invalid retention policy.")
         with self._transaction() as db:
             now=self.clock()
+            db.execute("DELETE FROM api_budget WHERE bucket<?",(int(now)//60-60,))
             db.execute("UPDATE jobs SET status='failed',error_code='queue_expired',updated_at=? "
                        "WHERE status='queued' AND created_at<=?",(now,now-86400))
             db.execute("UPDATE jobs SET status='failed',error_code='lease_expired',lease_hash=NULL,"

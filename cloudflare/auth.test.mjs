@@ -11,7 +11,7 @@ import {Schedules} from "./schedules.mjs";
 function fixture(){
  const db=new DatabaseSync(":memory:");
  db.exec("PRAGMA foreign_keys=ON");
- for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+ for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
  function bind(sql,args=[]){return {sql,args,bind:(...values)=>bind(sql,values),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})};}
  const DB={prepare:sql=>bind(sql),batch:async statements=>{db.exec("BEGIN");try{const rows=statements.map(s=>({meta:{changes:Number(db.prepare(s.sql).run(...s.args).changes)}}));db.exec("COMMIT");return rows;}catch(e){db.exec("ROLLBACK");throw e;}}};
  const origin="https://example.test",env={DB,PUBLIC_ORIGIN:origin,SESSION_KEY:b64(new Uint8Array(32).fill(9)),GITHUB_CLIENT_ID:"fixture",GITHUB_APP_ID:"7",GITHUB_WEBHOOK_SECRET:"fixture-secret",AUTH_BROKER_SECRET:"s".repeat(40),SCAN_QUEUE:{send:async()=>{}}};
@@ -56,4 +56,11 @@ test("schedule claim creates one job and unchanged snapshot is reused",async()=>
  assert.equal(await schedules.complete(await schedules.claim(),sha),null);
  assert.equal(f.db.prepare("SELECT count(*) n FROM jobs").get().n,1);
  await schedules.disable(1,w,id,auth);now+=900;assert.equal(await schedules.claim(),null);
+});
+
+test("authenticated API request budget returns 429",async()=>{
+ const f=fixture(),sid=await f.login(1,"alice");
+ const bucket=Math.floor(Date.now()/60000);
+ f.db.prepare("INSERT INTO api_budget VALUES(?,?,?)").run(1,bucket,120);
+ assert.equal((await f.call("/api/v1/dashboard",{sid})).status,429);
 });
