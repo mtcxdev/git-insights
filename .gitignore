@@ -228,3 +228,6 @@ web/dist/
 web/.vite/
 .env.*
 !.env.example
+
+cloudflare/wrangler.*.local.jsonc
+!.env.native.example
