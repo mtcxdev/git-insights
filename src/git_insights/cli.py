@@ -32,7 +32,7 @@ def positive(value: str) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="Analyze local Git history. Defaults to overview of HEAD.",
+    p = argparse.ArgumentParser(description="Analyze local Git history. Defaults to overview of HEAD.", epilog="Optional support: https://github.com/sponsors/mtcxdev",
                                 allow_abbrev=False)
     p.add_argument("--version", action="version", version=__version__)
     p.add_argument("command", nargs="?", default="overview", choices=COMMANDS,
