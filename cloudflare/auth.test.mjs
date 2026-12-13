@@ -6,6 +6,7 @@ import {b64,Vault,Sessions,Github} from "./auth.mjs";
 import {application} from "./app.mjs";
 import {exportReport} from "./report-export.mjs";
 import {JobError} from "./jobs.mjs";
+import {Schedules} from "./schedules.mjs";
 
 function fixture(){
  const db=new DatabaseSync(":memory:");
@@ -29,3 +30,30 @@ test("broker rejects unauthenticated calls and revalidates actor",async()=>{cons
 test("signed revocation is atomic and body replay is rejected",async()=>{const f=fixture(),sid=await f.login(1,"alice"),payload={action:"revoked",sender:{id:1}};assert.equal((await f.webhook(payload,"github_app_authorization",undefined,true)).status,403);assert.equal((await f.call("/api/v1/dashboard",{sid})).status,200);assert.equal((await (await f.webhook(payload,"github_app_authorization")).json()).accepted,true);assert.equal((await f.call("/api/v1/dashboard",{sid})).status,401);assert.equal((await (await f.webhook(payload,"github_app_authorization","12345679-abcd-abcd-abcd-123456789abc")).json()).accepted,false);});
 test("GitHub JWT is signed with RSA SHA-256",async()=>{const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);const pem="-----BEGIN PRIVATE KEY-----\n"+b64(await crypto.subtle.exportKey("pkcs8",pair.privateKey))+"\n-----END PRIVATE KEY-----";const gh=new Github({GITHUB_APP_ID:"7",GITHUB_PRIVATE_KEY:pem},null,()=>1000);const [header,payload,sig]=(await gh.jwt()).split(".");const decode=s=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));assert.equal(JSON.parse(new TextDecoder().decode(decode(payload))).exp,1540);assert.ok(await crypto.subtle.verify("RSASSA-PKCS1-v1_5",pair.publicKey,decode(sig),new TextEncoder().encode(header+"."+payload)));});
 test("exports treat repository text as data",()=>{const report={result:[{name:" =1+1",path:"<script>bad</script>"}]};assert.ok(exportReport(report,"csv").text.includes("' =1+1"));assert.ok(!exportReport(report,"html").text.includes("<script>"));assert.ok(!exportReport(report,"markdown").text.includes("<script>"));});
+
+test("only one distributed refresh rotates the credential",async()=>{
+ const f=fixture();let now=1000,calls=0,release;
+ const github={refresh:async()=>{calls++;await new Promise(r=>release=r);return {access_token:"new",expires_at:2000,refresh_token:"rotated",refresh_expires_at:3000};}};
+ const s=new Sessions(f.env,()=>now,github),session=await s.create({id:1,login:"alice"},{access_token:"old",expires_at:1100,refresh_token:"refresh",refresh_expires_at:3000});
+ now=1060;const first=s.session(session.sid);while(!release)await new Promise(r=>setTimeout(r,1));
+ await assert.rejects(s.session(session.sid),e=>e instanceof JobError&&e.code==="refresh_in_progress");
+ release();assert.equal((await first).token,"new");assert.equal((await s.session(session.sid)).token,"new");assert.equal(calls,1);
+});
+test("ambiguous refresh fails closed rather than replaying rotating token",async()=>{
+ const f=fixture();let now=1000,calls=0;const s=new Sessions(f.env,()=>now,{refresh:async()=>{calls++;throw new Error("network");}});
+ const session=await s.create({id:1,login:"alice"},{access_token:"old",expires_at:1100,refresh_token:"refresh",refresh_expires_at:3000});now=1060;
+ await assert.rejects(s.session(session.sid),JobError);await assert.rejects(s.session(session.sid),JobError);assert.equal(calls,1);
+});
+test("schedule claim creates one job and unchanged snapshot is reused",async()=>{
+ const f=fixture(),sid=await f.login(1,"alice"),headers={Origin:f.origin};
+ const w=(await (await f.call("/api/v1/workspaces",{method:"POST",sid,data:{name:"Team"},headers})).json()).id;
+ await f.call("/api/v1/workspaces/"+w+"/repositories",{method:"POST",sid,data:{installation_id:7,repository_id:8},headers});
+ let now=1000;const schedules=new Schedules(f.env,()=>now),auth=(...args)=>f.github.authorize("alice",...args);
+ const id=await schedules.create(1,w,8,{interval_seconds:900},auth),sha="a".repeat(40);
+ const item=await schedules.claim();assert.equal(item.id,id);assert.equal(await schedules.claim(),null);
+ assert.ok(await schedules.complete(item,sha));assert.equal(await schedules.complete(item,sha),null);
+ f.db.exec("UPDATE jobs SET status='succeeded'");now+=900;
+ assert.equal(await schedules.complete(await schedules.claim(),sha),null);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM jobs").get().n,1);
+ await schedules.disable(1,w,id,auth);now+=900;assert.equal(await schedules.claim(),null);
+});
