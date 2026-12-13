@@ -2,6 +2,7 @@
 import {Github,Sessions,requirePositive,positive} from "./auth.mjs";
 import {Jobs,JobError,randomId,sha256,nowSeconds} from "./jobs.mjs";
 import {exportReport} from "./report-export.mjs";
+import {Schedules} from "./schedules.mjs";
 const enc=new TextEncoder();
 const ID="[a-f0-9]{32}";
 function json(data,status=200,headers={}){return Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",...headers}});}
@@ -115,6 +116,10 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    }
    match=rest.match(/^repositories\/([1-9]\d*)$/);
    if(method==="DELETE"&&match){await membership(w,true,true);await stmt("DELETE FROM repositories WHERE workspace_id=? AND repository_id=? AND EXISTS(SELECT 1 FROM members WHERE workspace_id=? AND user_id=? AND role='owner')",w,requirePositive(Number(match[1])),w,actor).run();return json({ok:true});}
+   if(rest==="schedules"&&method==="GET")return json(await new Schedules(env).list(actor,w,authorize));
+   if(rest==="schedules"&&method==="POST"){const data=await body(request);return json({id:await new Schedules(env).create(actor,w,requirePositive(data.repository_id),data,authorize)},201);}
+   match=rest.match(new RegExp("^schedules/("+ID+")/disable$"));
+   if(method==="POST"&&match){await new Schedules(env).disable(actor,w,match[1],authorize);return json({ok:true});}
    if(method==="POST"&&rest==="jobs"){
     const data=await body(request),rid=requirePositive(data.repository_id),repo=await jobs.repository(actor,w,rid,true),verified=await authorize(actor,repo.installation_id,rid);
     const revision=data.revision??await github.revision(token,verified);return json({id:await jobs.submit(actor,w,rid,revision,data.options??{},authorize)},202);
@@ -141,6 +146,6 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    }
    throw new JobError(404,"not_found");
   }catch(error){return error instanceof JobError?json({error:error.code},error.status):json({error:"internal_error"},500);}
- },async scheduled(_event,env){await sessionFactory(env).prune();}};
+ },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await new Schedules(env).tick(sessions,githubFactory(env));}};
 }
 export default application();
