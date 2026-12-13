@@ -60,7 +60,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    }
    if(url.origin!==env.PUBLIC_ORIGIN)throw new JobError(404,"not_found");
    if(path==="/health"&&method==="GET")return json({status:"ok"});
-   if(path==="/webhooks/github"&&method==="POST")return webhook(request,env);
+   if(path==="/webhooks/github"&&method==="POST")return await webhook(request,env);
    if(!path.startsWith("/api/v1/")&&!path.startsWith("/auth/")){
     if(method!=="GET"&&method!=="HEAD"||path.startsWith("/internal/")||path.startsWith("/runner/")||path.startsWith("/service/"))throw new JobError(404,"not_found");
     const res=await env.ASSETS.fetch(request),headers=new Headers(res.headers);
