@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import MagicMock
 
 from git_insights.runner_service import RunnerClient
 
@@ -8,7 +8,7 @@ from git_insights.runner_service import RunnerClient
 class RunnerTransportTests(unittest.TestCase):
     def test_native_https_path_and_credentials(self):
         client=RunnerClient("a"*40,"https://runner.example.test","id","secret")
-        opener=Mock()
+        opener=MagicMock()
         response=opener.open.return_value.__enter__.return_value
         response.read.return_value=b'{"active":true}'
         client.opener=opener

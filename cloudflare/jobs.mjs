@@ -52,7 +52,7 @@ export class Jobs {
     await authorize(actor,repo.installation_id,repository);
     const id=randomId(),now=this.clock();
     // Atomic conditional insert plus partial unique index. Recheck membership and installation.
-    await this.stmt("INSERT OR IGNORE INTO jobs(id,workspace_id,repository_id,requested_by,revision,options,status,created_at,updated_at) SELECT ?,?,?,?,?,?,'queued',?,? FROM repositories r JOIN members m ON m.workspace_id=r.workspace_id WHERE r.workspace_id=? AND r.repository_id=? AND r.installation_id=? AND m.user_id=? AND m.role IN ('owner','member')",id,workspace,repository,actor,revision,raw,now,now,workspace,repository,repo.installation_id,actor).run();
+    try{await this.stmt("INSERT OR IGNORE INTO jobs(id,workspace_id,repository_id,requested_by,revision,options,status,created_at,updated_at) SELECT ?,?,?,?,?,?,'queued',?,? FROM repositories r JOIN members m ON m.workspace_id=r.workspace_id WHERE r.workspace_id=? AND r.repository_id=? AND r.installation_id=? AND m.user_id=? AND m.role IN ('owner','member')",id,workspace,repository,actor,revision,raw,now,now,workspace,repository,repo.installation_id,actor).run();}catch(error){if(String(error?.message).includes("queue_capacity"))throw new JobError(429,"queue_capacity");throw error;}
     const row=await this.stmt("SELECT j.id FROM jobs j JOIN members m ON m.workspace_id=j.workspace_id AND m.user_id=? JOIN repositories r ON r.workspace_id=j.workspace_id AND r.repository_id=j.repository_id WHERE j.workspace_id=? AND j.repository_id=? AND r.installation_id=? AND j.requested_by=? AND j.revision=? AND j.options=? AND j.status IN ('queued','running') AND m.role IN ('owner','member')",actor,workspace,repository,repo.installation_id,actor,revision,raw).first();
     if(!row)throw new JobError(409,"submission_changed");
     // D1 is the source of truth. A cron recovery pass retries lost notifications.
@@ -66,12 +66,14 @@ export class Jobs {
   async recover(){
     const now=this.clock();
     await this.stmt("UPDATE jobs SET status='failed',error_code='lease_expired',lease_hash=NULL,lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<=?",now,now).run();
+    await this.stmt("UPDATE jobs SET status='failed',error_code='queue_expired',updated_at=? WHERE status='queued' AND created_at<=?",now,now-86400).run();
+    await this.stmt("DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE status IN ('succeeded','failed','cancelled') AND updated_at<=? ORDER BY updated_at,id LIMIT 100)",now-30*86400).run();
     const rows=await this.stmt("SELECT id FROM jobs WHERE status='queued' AND dispatch_ready=0 AND not_before<=? ORDER BY created_at,id LIMIT 50",now).all();
     for(const row of rows.results)await this.queue.send({job_id:row.id});
   }
   async claim(){
     const lease=randomId()+randomId(),hash=await sha256(lease),now=this.clock();
-    const row=await this.stmt("UPDATE jobs SET status='running',attempts=attempts+1,lease_hash=?,lease_until=?,updated_at=?,dispatch_ready=0 WHERE id=(SELECT j.id FROM jobs j JOIN members m ON m.workspace_id=j.workspace_id AND m.user_id=j.requested_by WHERE j.status='queued' AND j.dispatch_ready=1 AND j.not_before<=? AND m.role IN ('owner','member') ORDER BY j.created_at,j.id LIMIT 1) AND status='queued' RETURNING *",hash,now+600,now,now).first();
+    const row=await this.stmt("UPDATE jobs SET status='running',attempts=attempts+1,lease_hash=?,lease_until=?,updated_at=?,dispatch_ready=0 WHERE id=(SELECT j.id FROM jobs j JOIN members m ON m.workspace_id=j.workspace_id AND m.user_id=j.requested_by WHERE j.status='queued' AND j.dispatch_ready=1 AND j.not_before<=? AND m.role IN ('owner','member') AND (SELECT count(*) FROM jobs a WHERE a.workspace_id=j.workspace_id AND a.status='running')<2 AND NOT EXISTS (SELECT 1 FROM jobs a WHERE a.workspace_id=j.workspace_id AND a.repository_id=j.repository_id AND a.status='running') ORDER BY j.created_at,j.id LIMIT 1) AND status='queued' RETURNING *",hash,now+600,now,now).first();
     if(!row)return null;
     const repo=await this.repository(row.requested_by,row.workspace_id,row.repository_id,true);
     return {id:row.id,workspace_id:row.workspace_id,repository_id:row.repository_id,installation_id:repo.installation_id,requested_by:row.requested_by,revision:row.revision,options:JSON.parse(row.options),lease,attempts:row.attempts};

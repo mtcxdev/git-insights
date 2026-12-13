@@ -25,6 +25,10 @@ class ControlError(Exception):
     pass
 
 
+class CapacityError(ControlError):
+    pass
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY, login TEXT NOT NULL
@@ -117,6 +121,8 @@ class ControlPlane:
                                      ("not_before", "REAL NOT NULL DEFAULT 0")):
                 if name not in columns:
                     db.execute("ALTER TABLE jobs ADD COLUMN " + name + " " + definition)
+            db.execute("CREATE INDEX IF NOT EXISTS jobs_active_actor ON jobs(requested_by,status)")
+            db.execute("CREATE INDEX IF NOT EXISTS jobs_retention ON jobs(status,updated_at)")
 
     @contextmanager
     def _transaction(self):
@@ -269,10 +275,32 @@ class ControlPlane:
                                    (workspace,repository,actor,revision,raw)).fetchone()
             if duplicate:
                 return duplicate["id"]
+            self._capacity(db,workspace,actor)
             db.execute("INSERT INTO jobs(id,workspace_id,repository_id,requested_by,revision,options,status,"
                        "created_at,updated_at) VALUES (?,?,?,?,?,?,'queued',?,?)",
                        (jid,workspace,repository,actor,revision,raw,now,now))
         return jid
+
+    @staticmethod
+    def _capacity(db,workspace,actor):
+        active = "status IN ('queued','running')"
+        for where, args, limit in (("workspace_id=?", (workspace,), 50),
+                                   ("requested_by=?", (actor,), 30), ("1=1", (), 1000)):
+            if db.execute("SELECT count(*) FROM jobs WHERE "+active+" AND "+where,args).fetchone()[0] >= limit:
+                raise CapacityError("Scan queue capacity reached.")
+
+    def maintain(self, *, retention_days=30, limit=100):
+        if not 1<=retention_days<=365 or not 1<=limit<=500:
+            raise ValueError("Invalid retention policy.")
+        with self._transaction() as db:
+            now=self.clock()
+            db.execute("UPDATE jobs SET status='failed',error_code='queue_expired',updated_at=? "
+                       "WHERE status='queued' AND created_at<=?",(now,now-86400))
+            db.execute("UPDATE jobs SET status='failed',error_code='lease_expired',lease_hash=NULL,"
+                       "lease_until=NULL,updated_at=? WHERE status='running' AND lease_until<=?",(now,now))
+            return db.execute("DELETE FROM jobs WHERE id IN (SELECT id FROM jobs WHERE status IN "
+                              "('succeeded','failed','cancelled') AND updated_at<=? ORDER BY updated_at,id LIMIT ?)",
+                              (now-retention_days*86400,limit)).rowcount
 
     def _job(self, db, workspace, job):
         row = db.execute("SELECT * FROM jobs WHERE workspace_id=? AND id=?",(workspace,job)).fetchone()
@@ -353,7 +381,10 @@ class ControlPlane:
             row = db.execute("SELECT j.* FROM jobs j JOIN repositories r ON r.workspace_id=j.workspace_id "
                              "AND r.repository_id=j.repository_id JOIN members m ON m.workspace_id=j.workspace_id "
                              "AND m.user_id=j.requested_by WHERE j.status='queued' AND r.active=1 "
-                             "AND j.not_before<=? AND m.role IN ('owner','member') ORDER BY j.created_at,j.id LIMIT 1",(now,)).fetchone()
+                             "AND j.not_before<=? AND m.role IN ('owner','member') "
+                             "AND (SELECT count(*) FROM jobs a WHERE a.workspace_id=j.workspace_id AND a.status='running')<2 "
+                             "AND NOT EXISTS (SELECT 1 FROM jobs a WHERE a.workspace_id=j.workspace_id AND a.repository_id=j.repository_id AND a.status='running') "
+                             "ORDER BY j.created_at,j.id LIMIT 1",(now,)).fetchone()
             if row is None:
                 return None
             lease = secrets.token_urlsafe(32)

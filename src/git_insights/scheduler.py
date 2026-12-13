@@ -8,7 +8,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Callable
 
-from .control import ControlPlane, ControlError, decode_options, _options
+from .control import ControlPlane, ControlError, CapacityError, decode_options, _options
 from .github import GitHubError
 from .reports import ReportOptions, LOCAL_ONLY
 from .webhooks import verify_delivery
@@ -120,6 +120,7 @@ class Scheduler:
                                   (row["workspace_id"],row["repository_id"],row["actor"],revision,raw,*states)).fetchone()
             job = existing["id"] if existing else secrets.token_hex(16)
             if not existing:
+                self.control._capacity(db,row["workspace_id"],row["actor"])
                 db.execute("INSERT INTO jobs(id,workspace_id,repository_id,requested_by,revision,options,status,"
                            "created_at,updated_at) VALUES (?,?,?,?,?,?,'queued',?,?)",
                            (job,row["workspace_id"],row["repository_id"],row["actor"],revision,raw,now,now))
@@ -144,6 +145,8 @@ class Scheduler:
                 job=self._complete(item,revision=revision)
                 if job:
                     jobs.append(job)
+            except CapacityError:
+                self._complete(item,delay=300)
             except ControlError:
                 self._complete(item,disable=True)
             except GitHubError as exc:
