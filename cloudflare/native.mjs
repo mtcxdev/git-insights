@@ -25,8 +25,8 @@ async function read(request,limit=65536){
   try{const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));if(!value||typeof value!=="object"||Array.isArray(value))throw new Error();return value;}catch{throw new JobError(400,"invalid_json");}
 }
 async function broker(env,actor,installation,repository,command=null){
-  if(!env.AUTH)throw new JobError(503,"authorization_unavailable");
-  const res=await env.AUTH.fetch("https://auth.internal/"+(command?"grant":"authorize"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({actor,installation_id:installation,repository_id:repository,command})});
+  if(!env.AUTH||typeof env.AUTH_BROKER_SECRET!=="string"||env.AUTH_BROKER_SECRET.length<32)throw new JobError(503,"authorization_unavailable");
+  const res=await env.AUTH.fetch("https://auth.internal/"+(command?"grant":"authorize"),{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.AUTH_BROKER_SECRET},body:JSON.stringify({actor,installation_id:installation,repository_id:repository,command})});
   if(!res.ok)throw new JobError(res.status===401||res.status===403||res.status===404?403:503,"authorization_unavailable");
   const data=await res.json();
   if(data.actor!==actor||data.repository_id!==repository||data.installation_id!==installation||data.allowed!==true)throw new JobError(403,"authorization_unavailable");
