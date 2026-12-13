@@ -57,7 +57,7 @@ class ApiTests(unittest.TestCase):
         self.cp.connect_repository(1,self.workspace,7,8,lambda *a: self.gh.authorize("user1",*a))
 
     def call(self,path,method="GET",payload=None,*,sid=None,origin=ORIGIN,bearer=None):
-        raw=json.dumps(payload or {}).encode() if method=="POST" else b""
+        raw=json.dumps(payload or {}).encode() if method in ("POST","DELETE") else b""
         path,_,query=path.partition("?")
         env={"REQUEST_METHOD":method,"PATH_INFO":path,"QUERY_STRING":query,
              "CONTENT_LENGTH":str(len(raw)),"CONTENT_TYPE":"application/json",
@@ -69,6 +69,24 @@ class ApiTests(unittest.TestCase):
         response=[]
         result=b"".join(self.app(env,lambda status,headers:response.extend([status,dict(headers)])))
         return int(response[0].split()[0]),response[1],result
+
+    def test_account_delete_requires_confirmation_and_revokes_sessions(self):
+        shared=self.cp.create_workspace(2,"Other")
+        self.cp.add_member(2,shared,1,"member")
+        cli=self.sessions.issue_cli_token(self.sid1)
+        self.assertEqual(self.call("/api/v1/account","DELETE",{"confirm":"DELETE"},bearer=cli)[0],403)
+        self.assertEqual(self.call("/api/v1/account","DELETE",{},sid=self.sid1)[0],400)
+        self.assertEqual(self.call("/api/v1/account","DELETE",{"confirm":"DELETE"},sid=self.sid1)[0],200)
+        self.assertEqual(self.call("/api/v1/dashboard",sid=self.sid1)[0],401)
+        self.assertEqual(self.call("/api/v1/dashboard",bearer=cli)[0],401)
+        self.assertEqual([w["id"] for w in self.cp.workspaces(2)],[shared])
+
+    def test_workspace_delete_owner_only(self):
+        self.cp.add_member(1,self.workspace,2,"member")
+        self.assertEqual(self.call(self.base,"DELETE",{"confirm":"DELETE"},sid=self.sid2)[0],404)
+        self.assertEqual(self.call(self.base,"DELETE",{},sid=self.sid1)[0],400)
+        self.assertEqual(self.call(self.base,"DELETE",{"confirm":"DELETE"},sid=self.sid1)[0],200)
+        self.assertEqual(self.cp.workspaces(1),[])
 
     def test_auth_required(self):
         self.assertEqual(self.call("/api/v1/dashboard")[0],401)

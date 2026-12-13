@@ -8,7 +8,7 @@ Run python scripts/setup-cloudflare.py from the repository. It creates ignored l
 
 Set secrets on the auth Worker: SESSION_KEY, GITHUB_CLIENT_SECRET, GITHUB_WEBHOOK_SECRET, GITHUB_PRIVATE_KEY (PKCS#8), AUTH_BROKER_SECRET. Set AUTH_BROKER_SECRET (same value), RUNNER_SECRET and SERVICE_SECRET (distinct) on the jobs Worker. Use Wrangler secret put with the corresponding local config. Keep secrets out of source and shell history. Configure GitHub OAuth callback and webhook as documented in native-auth.md.
 
-Apply all three D1 migrations using wrangler d1 migrations apply DB --remote --config cloudflare/wrangler.auth.local.jsonc. Verify the account and database before running. Deploy the auth Worker first (with its public custom domain), then the jobs Worker with its service binding. Configure a Cloudflare Access service-auth policy on the jobs domain BEFORE publishing it; issue a service token dedicated to the runner. Verify unauthenticated access fails closed. No live Cloudflare deployment has been attempted here.
+Apply all D1 migrations using wrangler d1 migrations apply DB --remote --config cloudflare/wrangler.auth.local.jsonc. Verify the account and database before running. Deploy the auth Worker first (with its public custom domain), then the jobs Worker with its service binding. Configure a Cloudflare Access service-auth policy on the jobs domain BEFORE publishing it; issue a service token dedicated to the runner. Verify unauthenticated access fails closed. No live Cloudflare deployment has been attempted here.
 
 ## Linux runner
 

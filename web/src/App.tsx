@@ -48,6 +48,7 @@ export function App(){
  function content(){
    if(account.kind==="loading")return <Loading/>;
    if(account.kind==="error")return <Failure status={account.status} retry={()=>setRetry(n=>n+1)}/>;
+   if(!current&&section==="settings"&&!demo)return <Panel title="Privacy and data"><PrivacyAction path="account" label="Delete account" detail="Revokes your local sessions and deletes your account data. Revoke GitHub App access separately on GitHub." done={()=>location.assign("/")}/></Panel>;
    if(!current)return <Empty icon="repositories" title="No workspaces yet" detail="Create a workspace to connect repositories and generate reports." action={!demo&&<CreateWorkspace done={()=>setRetry(n=>n+1)}/>}/>;
    if(data.kind==="loading")return <Loading/>;
    if(data.kind==="error")return <Failure status={data.status} retry={()=>setRetry(n=>n+1)}/>;

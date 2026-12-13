@@ -55,6 +55,8 @@ class Scheduler:
             current = self.control._repository(db,workspace,repository)
             if current["installation_id"] != repo["installation_id"]:
                 raise ControlError("Repository unavailable.")
+            if db.execute("SELECT count(*) FROM schedules WHERE workspace_id=? AND enabled=1",(workspace,)).fetchone()[0]>=50:
+                raise CapacityError("Schedule capacity reached.")
             db.execute("INSERT INTO schedules(id,workspace_id,repository_id,actor,options,"
                        "interval_seconds,push_enabled,next_at) VALUES (?,?,?,?,?,?,?,?)",
                        (sid,workspace,repository,actor,raw,interval_seconds,int(on_push),self.control.clock()))
