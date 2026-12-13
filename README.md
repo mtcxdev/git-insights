@@ -2,9 +2,28 @@
 
 An open-source repository intelligence platform for local Git repositories and public or authorized private GitHub repositories.
 
-**Development status:** The offline CLI is the first implemented component. GitHub REST, GitHub App authentication primitives and a Linux remote snapshot runner are implemented; web login routes, remote job orchestration, dashboards and hosted/self-hosted deployment are not yet available. See [remote scanner](docs/remote-scanner.md). See [GitHub App setup](docs/github-app.md). See the [implementation plan](docs/implementation-plan.md).
+**Development status:** The offline CLI and backend scanning components are in development. GitHub REST/App, Linux remote snapshots, API/service, sessions, job dispatch and scheduling modules exist. The full hosted workflow, dashboards and deployment have not been validated or released. See [remote scanner](docs/remote-scanner.md). See [GitHub App setup](docs/github-app.md). See the [implementation plan](docs/implementation-plan.md).
 
 The offline CLI has no runtime Python dependencies and requires no account or API token. The MIT-licensed project has no commercial usage restrictions, paid feature gates or license checks. Voluntary [GitHub sponsorship](https://github.com/sponsors/mtcxdev) is welcome but never required.
+
+## Architecture
+
+**Runtime:** Python local CLI and in-development GitHub scanning components.
+
+Local CLI → repository adapter → report engine and exports. GitHub REST/App primitives, remote snapshot scanning, service and dispatcher modules are being developed separately. The hosted workflow and UI are not treated as released.
+
+## Capabilities
+
+Inspect local history, contributor activity, churn and refs. Use the documented development interfaces only where implemented; hosted remote scanning is still under development.
+
+## Get started
+
+```sh
+git clone --branch foundation https://github.com/mtcxdev/git-insights.git
+cd git-insights
+python -m pip install .
+git-insights --help
+```
 
 ## Installation
 
@@ -51,3 +70,7 @@ python -m unittest discover -s tests -v
 CI covers Linux, Windows and macOS with a representative Python version matrix. The shared Git engine supports explicit revisions, all-ref history, ref enumeration, root-relative literal path filters, bare repositories and linked worktrees. These library features are exposed through the CLI. The reusable ReportOptions and build_report API orchestrate reports without printing; the hosted scanner will reuse this contract. Churn batches up to 128 commits per Git process. Git commands have a 120-second timeout and a 64 MiB stdout limit by default; large histories can exceed these limits and need narrower scans. Full streaming aggregation and benchmark validation are deferred to later checkpoints.
 
 MIT licensed. See [LICENSE](LICENSE).
+
+## Support development
+
+This project is MIT licensed. All implemented functionality is available without a donation, paid tier or license check. If it helps you, consider [sponsoring mtcxdev on GitHub](https://github.com/sponsors/mtcxdev) to support maintenance, documentation and future improvements. Sponsorship is entirely optional.
