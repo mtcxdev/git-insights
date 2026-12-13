@@ -21,7 +21,10 @@ async function body(request){
  try{const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(raw));if(!data||typeof data!=="object"||Array.isArray(data))throw new Error();return data;}catch{throw new JobError(400,"invalid_json");}
 }
 async function secretMatch(request,secret){
- return typeof secret==="string"&&secret.length>=32&&await sha256(request.headers.get("Authorization")??"")===await sha256("Bearer "+secret);
+ if(typeof secret!=="string"||secret.length<32)return false;
+ const key=await crypto.subtle.importKey("raw",enc.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+ const expected=await crypto.subtle.sign("HMAC",key,enc.encode("Bearer "+secret));
+ return crypto.subtle.verify("HMAC",key,expected,enc.encode(request.headers.get("Authorization")??""));
 }
 async function webhook(request,env){
  const raw=await bytes(request,2*1024*1024),sig=request.headers.get("X-Hub-Signature-256")??"",id=(request.headers.get("X-GitHub-Delivery")??"").toLowerCase(),event=request.headers.get("X-GitHub-Event")??"";

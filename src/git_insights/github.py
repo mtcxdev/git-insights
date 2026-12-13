@@ -226,11 +226,22 @@ class GitHubClient:
         url = BASE + path + "?" + urlencode({**params, "per_page": 100})
         visited = set()
         suffix = path.split("/", 4)[-1]
+        numeric_path = None
+        owner, name = path.split("/")[2:4]
         for _ in range(self.max_pages):
             validate_url(url)
             p = urlsplit(url).path
-            if p != path and not re.fullmatch(r"/repositories/[0-9]+/" + re.escape(suffix), p):
-                raise GitHubError("Unexpected GitHub pagination endpoint.")
+            if p != path:
+                match = re.fullmatch(r"/repositories/([1-9][0-9]*)/" + re.escape(suffix), p)
+                if not match:
+                    raise GitHubError("Unexpected GitHub pagination endpoint.")
+                if numeric_path is None:
+                    info = self.repository(owner, name)
+                    if info.id <= 0 or info.full_name.casefold() != (owner+"/"+name).casefold():
+                        raise GitHubError("Repository identity changed during pagination.")
+                    numeric_path = f"/repositories/{info.id}/{suffix}"
+                if p != numeric_path:
+                    raise GitHubError("Unexpected GitHub pagination repository.")
             if url in visited:
                 raise GitHubError("GitHub pagination loop.")
             visited.add(url)

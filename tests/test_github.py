@@ -8,6 +8,11 @@ def response(data, status=200, headers=None):
     return Response(status, headers or {}, json.dumps(data).encode())
 
 
+def repo_info(id=5):
+    return {"id":id,"full_name":"owner/repo","private":True,"default_branch":"main",
+            "archived":False,"size":123,"created_at":"2026-01-01","pushed_at":None}
+
+
 def item(id=1, **extra):
     return {"id": id, "number": id, "state": "open", "created_at": "2026-01-01T00:00:00Z",
             "closed_at": None, **extra}
@@ -41,10 +46,19 @@ class GitHubTests(unittest.TestCase):
     def test_pagination(self):
         next_url = "https://api.github.com/repositories/5/pulls?page=2"
         fake = Fake(response([item(1)], headers={"Link": f'<{next_url}>; rel="next"'}),
-                    response([item(2)]))
+                    response(repo_info()), response([item(2)]))
         result = list(GitHubClient(transport=fake).pull_requests("owner", "repo"))
         self.assertEqual([x.id for x in result], [1, 2])
-        self.assertEqual(fake.calls[1][0], next_url)
+        self.assertEqual(fake.calls[2][0], next_url)
+
+    def test_numeric_pagination_cannot_change_repository(self):
+        next_url = "https://api.github.com/repositories/99/pulls?page=2"
+        fake = Fake(response([item(1)],headers={"Link":f'<{next_url}>; rel="next"'}),
+                    response(repo_info(5)))
+        with self.assertRaisesRegex(GitHubError,"pagination repository"):
+            list(GitHubClient("token",transport=fake).pull_requests("owner","repo"))
+        self.assertEqual(len(fake.calls),2)
+        self.assertNotIn(next_url,[call[0] for call in fake.calls])
 
     def test_issue_excludes_pull_requests(self):
         fake = Fake(response([item(1), item(2, pull_request={})]))

@@ -14,7 +14,7 @@ export class Vault{
  async open(value,context){const [iv,data]=value.split(".");return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv),additionalData:enc.encode(context)},await this.key(),unb64(data))));}
 }
 export class Github{
- constructor(env,transport=fetch,clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);this.remaining=40;if(!positive(this.id))throw new JobError(503,"github_not_configured");}
+ constructor(env,transport=fetch,clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);this.remaining=40;this.installationCache=new Map();this.repositoryCache=new Map();if(!positive(this.id))throw new JobError(503,"github_not_configured");}
  async request(path,token,payload){
   if(!/^\/(?:user|user\/installations(?:\/[1-9]\d*\/repositories)?|app\/installations\/[1-9]\d*(?:\/access_tokens)?|repositories\/[1-9]\d*(?:\/commits)?)(?:\?[^#]*)?$/.test(path))throw new JobError(500,"invalid_github_route");
   if(--this.remaining<0)throw new JobError(503,"github_request_budget");
@@ -47,14 +47,21 @@ export class Github{
   }
   throw new JobError(502,"github_incomplete");
  }
- async installations(token){return (await this.list("/user/installations","installations",token)).filter(x=>x.app_id===this.id&&x.suspended_at===null).map(x=>({id:x.id,account:x.account?.login??""}));}
+ async installations(token){
+  if(this.installationCache.has(token))return this.installationCache.get(token);
+  const result=(await this.list("/user/installations","installations",token)).filter(x=>x.app_id===this.id&&x.suspended_at===null).map(x=>({id:x.id,account:x.account?.login??""}));
+  this.installationCache.set(token,result);return result;
+ }
  async repositories(token,iid){
   requirePositive(iid);
   if(!(await this.installations(token)).some(x=>x.id===iid))throw new JobError(403,"repository_unavailable");
-  return (await this.list("/user/installations/"+iid+"/repositories","repositories",token)).map(x=>{
+  const cacheKey=token+":"+iid;
+  if(this.repositoryCache.has(cacheKey))return this.repositoryCache.get(cacheKey);
+  const result=(await this.list("/user/installations/"+iid+"/repositories","repositories",token)).map(x=>{
    if(typeof x.full_name!=="string"||!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(x.full_name)||typeof x.private!=="boolean")throw new JobError(502,"github_unavailable");
    return {installation_id:iid,repository_id:x.id,full_name:x.full_name,private:x.private};
   });
+  this.repositoryCache.set(cacheKey,result);return result;
  }
  async authorize(token,actor,iid,rid){
   requirePositive(actor);requirePositive(rid);
@@ -81,6 +88,7 @@ export class Github{
   return input+"."+b64(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,enc.encode(input)));
  }
  async grant(token,actor,iid,rid,command){
+  this.installationCache.delete(token);this.repositoryCache.delete(token+":"+iid);
   const repo=await this.authorize(token,actor,iid,rid),jwt=await this.jwt(),path="/app/installations/"+iid;
   const install=await this.request(path,jwt);
   if(install.id!==iid||install.app_id!==this.id||install.suspended_at!==null)throw new JobError(403,"installation_unavailable");
