@@ -80,4 +80,4 @@ def export_report(report: dict, format: str) -> str:
             "dd{margin:0 0 12px;overflow-wrap:anywhere}dt{font-weight:bold}section{overflow:auto}"
             "</style></head><body><h1>Git Insights report</h1><h2>Context</h2><dl>"+context+
             "</dl><h2>Results</h2><section>"+("<table><thead><tr>"+header+"</tr></thead><tbody>"+body+
-            "</tbody></table>" if columns else "<p>No matching results.</p>")+"</section></body></html>\n")
+            "</tbody></table>" if columns else "<p>No matching results.</p>")+"</section><footer><a href='https://github.com/sponsors/mtcxdev' rel='noopener noreferrer'>Sponsor Git Insights (optional)</a></footer></body></html>\n")
