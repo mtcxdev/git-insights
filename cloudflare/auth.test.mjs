@@ -11,7 +11,7 @@ import {Schedules} from "./schedules.mjs";
 function fixture(){
  const db=new DatabaseSync(":memory:");
  db.exec("PRAGMA foreign_keys=ON");
- for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+ for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
  function bind(sql,args=[]){return {sql,args,bind:(...values)=>bind(sql,values),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})};}
  const DB={prepare:sql=>bind(sql),batch:async statements=>{db.exec("BEGIN");try{const rows=statements.map(s=>({meta:{changes:Number(db.prepare(s.sql).run(...s.args).changes)}}));db.exec("COMMIT");return rows;}catch(e){db.exec("ROLLBACK");throw e;}}};
  const origin="https://example.test",env={DB,PUBLIC_ORIGIN:origin,SESSION_KEY:b64(new Uint8Array(32).fill(9)),GITHUB_CLIENT_ID:"fixture",GITHUB_APP_ID:"7",GITHUB_WEBHOOK_SECRET:"fixture-secret",AUTH_BROKER_SECRET:"s".repeat(40),SCAN_QUEUE:{send:async()=>{}}};
@@ -63,4 +63,26 @@ test("authenticated API request budget returns 429",async()=>{
  const bucket=Math.floor(Date.now()/60000);
  f.db.prepare("INSERT INTO api_budget VALUES(?,?,?)").run(1,bucket,120);
  assert.equal((await f.call("/api/v1/dashboard",{sid})).status,429);
+});
+
+test("account deletion removes sessions and owned workspaces without deleting other owners",async()=>{
+ const f=fixture(),alice=await f.login(1,"alice"),bob=await f.login(2,"bob"),headers={Origin:f.origin};
+ const create=async sid=>(await (await f.call("/api/v1/workspaces",{method:"POST",sid,data:{name:"Team"},headers})).json()).id;
+ const owned=await create(alice),shared=await create(bob);
+ f.db.prepare("INSERT INTO members VALUES(?,1,'member')").run(shared);
+ assert.equal((await f.call("/api/v1/account",{method:"DELETE",sid:alice,data:{confirm:"no"},headers})).status,400);
+ assert.equal((await f.call("/api/v1/account",{method:"DELETE",sid:alice,data:{confirm:"DELETE"},headers})).status,200);
+ assert.equal((await f.call("/api/v1/dashboard",{sid:alice})).status,401);
+ assert.equal(f.db.prepare("SELECT count(*) AS n FROM workspaces WHERE id=?").get(owned).n,0);
+ assert.equal(f.db.prepare("SELECT count(*) AS n FROM workspaces WHERE id=?").get(shared).n,1);
+ assert.equal((await f.call("/api/v1/dashboard",{sid:bob})).status,200);
+});
+test("workspace deletion is owner-only and requires confirmation",async()=>{
+ const f=fixture(),alice=await f.login(1,"alice"),bob=await f.login(2,"bob"),headers={Origin:f.origin};
+ const w=(await (await f.call("/api/v1/workspaces",{method:"POST",sid:alice,data:{name:"Team"},headers})).json()).id;
+ f.db.prepare("INSERT INTO members VALUES(?,2,'member')").run(w);
+ const path="/api/v1/workspaces/"+w;
+ assert.equal((await f.call(path,{method:"DELETE",sid:bob,data:{confirm:"DELETE"},headers})).status,404);
+ assert.equal((await f.call(path,{method:"DELETE",sid:alice,data:{confirm:"DELETE"},headers})).status,200);
+ assert.equal(f.db.prepare("SELECT count(*) AS n FROM members WHERE workspace_id=?").get(w).n,0);
 });

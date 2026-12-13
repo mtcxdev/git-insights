@@ -164,6 +164,8 @@ class ControlPlane:
         with self._transaction() as db:
             if not db.execute("SELECT 1 FROM users WHERE id=?", (actor,)).fetchone():
                 raise ControlError("Unknown identity.")
+            if db.execute("SELECT count(*) FROM members WHERE user_id=? AND role='owner'",(actor,)).fetchone()[0]>=20:
+                raise CapacityError("Workspace capacity reached.")
             db.execute("INSERT INTO workspaces VALUES (?,?,?)", (wid, name, self.clock()))
             db.execute("INSERT INTO members VALUES (?,?,?)", (wid, actor, "owner"))
         return wid
@@ -227,6 +229,8 @@ class ControlPlane:
             self._member(db,actor,workspace,("owner","member"))
             old = db.execute("SELECT * FROM repositories WHERE workspace_id=? AND repository_id=?",
                              (workspace,repository)).fetchone()
+            if not old and db.execute("SELECT count(*) FROM repositories WHERE workspace_id=?",(workspace,)).fetchone()[0]>=100:
+                raise CapacityError("Repository capacity reached.")
             if old and old["installation_id"] != installation:
                 raise ControlError("Disconnect the previous installation before reconnecting.")
             db.execute("INSERT INTO repositories(workspace_id,repository_id,installation_id,full_name,private) "

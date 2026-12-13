@@ -86,5 +86,9 @@ export default {
     const jobs=new Jobs(env);
     await jobs.recover();
     await jobs.garbageCollect();
+    const counts=(await env.DB.prepare("SELECT status,count(*) AS n FROM jobs GROUP BY status").all()).results;
+    const oldest=await env.DB.prepare("SELECT min(created_at) AS t FROM jobs WHERE status='queued'").first();
+    const reports=await env.DB.prepare("SELECT count(*) AS n FROM reports").first();
+    console.log(JSON.stringify({event:"maintenance",jobs:Object.fromEntries(counts.map(x=>[x.status,x.n])),oldest_queue_seconds:oldest?.t==null?0:Math.max(0,Math.floor(Date.now()/1000)-oldest.t),reports:reports.n}));
   }
 };

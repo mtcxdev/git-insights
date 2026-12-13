@@ -34,3 +34,8 @@ export function CancelScan({workspace,jobs,done}:{workspace:string;jobs:Job[];do
  if(!active.length)return null;
  return <form className="manage-form" onSubmit={e=>{e.preventDefault();void m.run(()=>request("workspaces/"+workspace+"/jobs/"+id+"/cancel","POST",{}));}}><label>Active scan<select required value={id} onChange={e=>setId(e.target.value)}><option value="">Choose scan</option>{active.map(j=><option key={j.id} value={j.id}>{j.command??"Scan"} · {j.revision.slice(0,7)} · {j.status}</option>)}</select></label><button className="button" disabled={m.busy||!id}>Cancel scan</button>{m.error&&<p role="alert">{m.error}</p>}</form>;
 }
+
+export function PrivacyAction({path,label,detail,done}:{path:string;label:string;detail:string;done:()=>void}){
+ const [open,setOpen]=useState(false),[confirm,setConfirm]=useState(""),m=useMutation(done);
+ return <div className="panel-note"><h3>{label}</h3><p>{detail}</p>{!open?<button className="button" onClick={()=>setOpen(true)}>{label}</button>:<form className="manage-form" onSubmit={e=>{e.preventDefault();if(confirm==="DELETE")void m.run(()=>request(path,"DELETE",{confirm}));}}><label>Type DELETE to confirm<input value={confirm} onChange={e=>setConfirm(e.target.value)} autoComplete="off" required/></label><button className="button" disabled={confirm!=="DELETE"||m.busy}>{label}</button><button type="button" onClick={()=>{setOpen(false);setConfirm("");}}>Cancel</button>{m.error&&<p role="alert">{m.error}</p>}</form>}</div>;
+}

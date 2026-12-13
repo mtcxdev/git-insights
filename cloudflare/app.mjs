@@ -93,7 +93,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(method==="DELETE"&&path==="/api/v1/account"){
     if(bearer)throw new JobError(403,"browser_session_required");
     if((await body(request)).confirm!=="DELETE")throw new JobError(400,"confirmation_required");
-    await db.batch([stmt("DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM members WHERE user_id=? AND role='owner')",actor),stmt("DELETE FROM jobs WHERE requested_by=?",actor),stmt("DELETE FROM schedules WHERE actor=?",actor),stmt("DELETE FROM members WHERE user_id=?",actor),stmt("DELETE FROM users WHERE id=?",actor)]);
+    await db.batch([stmt("DELETE FROM workspaces WHERE id IN (SELECT workspace_id FROM members WHERE user_id=? AND role='owner')",actor),stmt("DELETE FROM jobs WHERE requested_by=?",actor),stmt("DELETE FROM schedules WHERE actor=?",actor),stmt("DELETE FROM members WHERE user_id=?",actor),stmt("DELETE FROM sessions WHERE user_id=?",actor),stmt("DELETE FROM users WHERE id=?",actor)]);
     return json({ok:true},200,{"Set-Cookie":setCookie("__Host-gi_session","",0)});
    }
    let deleteMatch=path.match(new RegExp("^/api/v1/workspaces/("+ID+")$"));
@@ -159,7 +159,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     }
    }
    throw new JobError(404,"not_found");
-  }catch(error){return error instanceof JobError?json({error:error.code},error.status):json({error:"internal_error"},500);}
+  }catch(error){return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
  },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await env.DB.prepare("DELETE FROM api_budget WHERE bucket<?").bind(Math.floor(nowSeconds()/60)-60).run();await new Schedules(env).tick(sessions,githubFactory(env));}};
 }
 export default application();
