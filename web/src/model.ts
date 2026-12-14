@@ -1,9 +1,9 @@
 import type { Repository, Section, Workspace } from "./types.ts";
 export const sections: Section[] = ["overview","repositories","activity","contributors","hotspots","engineering","scans","settings"];
-export const labels: Record<Section,string> = {overview:"Overview",repositories:"Repositories",activity:"Activity",contributors:"Contributors",hotspots:"Hotspots",engineering:"Engineering",scans:"Scans",settings:"Settings"};
+export const labels: Record<Section,string> = {overview:"Overview",reports:"Reports",repositories:"Repositories",activity:"Activity",contributors:"Contributors",hotspots:"Hotspots",engineering:"Engineering",scans:"Scans",settings:"Settings"};
 export function parseRoute(hash: string): Section {
   const name = hash.replace(/^#\/?/, "").split("?")[0] as Section;
-  return sections.includes(name) ? name : "overview";
+  return name==="reports"||sections.includes(name) ? name : "overview";
 }
 export function chooseWorkspace(rows: Workspace[], preferred: string | null): string | null {
   return rows.find(row=>row.id===preferred)?.id ?? rows[0]?.id ?? null;

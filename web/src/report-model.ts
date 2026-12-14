@@ -1,8 +1,9 @@
 import type {Job} from "./types.ts";
-export type Report = {schema_version:1;command:string;scope:{resolved_revision?:string|null;since?:string|null;until?:string|null;group?:string|null};result:Record<string,unknown>|Record<string,unknown>[];shallow:boolean};
+export type Report = {schema_version:1|2;command:string;scope:{resolved_revision?:string|null;since?:string|null;until?:string|null;group?:string|null};result:Record<string,unknown>|Record<string,unknown>[];shallow:boolean};
 export function isReport(value: unknown, job: Job, command: string): value is Report {
  if(!value || typeof value!=="object")return false;
  const r=value as Partial<Report>;
+ if(command==="comprehensive")return r.schema_version===2&&r.command===command&&r.scope?.resolved_revision===job.revision&&typeof r.shallow==="boolean"&&!!r.result&&!Array.isArray(r.result)&&typeof r.result.sections==="object"&&r.result.sections!==null;
  return r.schema_version===1&&r.command===command&&r.scope?.resolved_revision===job.revision&&typeof r.shallow==="boolean"&&!!r.result&&typeof r.result==="object"&&(!Array.isArray(r.result)||r.result.every(row=>!!row&&typeof row==="object"&&!Array.isArray(row)));
 }
 export function availableJobs(jobs:Job[], command:string){return jobs.filter(j=>j.status==="succeeded"&&j.command===command).sort((a,b)=>b.created_at-a.created_at||a.id.localeCompare(b.id));}

@@ -141,7 +141,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     const result=await stmt("DELETE FROM workspaces WHERE id=? AND EXISTS(SELECT 1 FROM members WHERE workspace_id=? AND user_id=? AND role='owner')",deleteMatch[1],deleteMatch[1],actor).run();
     if(!result.meta.changes)throw new JobError(404,"resource_unavailable");return json({ok:true});
    }
-   if(method==="GET"&&path==="/api/v1/dashboard")return json({account:identity,workspaces:(await stmt("SELECT w.*,m.role FROM workspaces w JOIN members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.created_at,w.id",actor).all()).results});
+   if(method==="GET"&&path==="/api/v1/dashboard")return json({account:identity,features:{analysis_runs:env.GI_ENABLE_ANALYSES==="1"},workspaces:(await stmt("SELECT w.*,m.role FROM workspaces w JOIN members m ON m.workspace_id=w.id WHERE m.user_id=? ORDER BY w.created_at,w.id",actor).all()).results});
    if(method==="POST"&&path==="/api/v1/workspaces"){
     const {name}=await body(request);if(typeof name!=="string"||!name.trim()||name.trim().length>100||/[\x00-\x1f\x7f]/.test(name))throw new JobError(400,"invalid_name");
     const id=randomId();await db.batch([stmt("INSERT INTO workspaces VALUES(?,?,?)",id,name.trim(),nowSeconds()),stmt("INSERT INTO members VALUES(?,?,'owner')",id,actor)]);return json({id},201);

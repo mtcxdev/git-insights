@@ -6,6 +6,6 @@ import "./styles.css";
 const Dashboard=lazy(()=>import("./App").then(m=>({default:m.App})));
 const path=location.pathname.replace(/\/+$/,"")||"/";
 const demo=import.meta.env.MODE==="pages-preview"||(import.meta.env.DEV&&new URLSearchParams(location.search).get("demo")==="1");
-const legacy=path==="/"&&/^#\/(overview|repositories|activity|contributors|hotspots|engineering|scans|settings)(?:\?|$)/.test(location.hash);
+const legacy=path==="/"&&/^#\/(overview|reports|repositories|activity|contributors|hotspots|engineering|scans|settings)(?:\?|$)/.test(location.hash);
 if(legacy&&!demo)location.replace("/dashboard"+location.hash);
 else createRoot(document.getElementById("root")!).render(<StrictMode>{path==="/dashboard"||demo?<Suspense fallback={<div className="loading" role="status">Loading…</div>}><Dashboard/></Suspense>:<PublicPage signIn={path==="/signin"||path==="/login"}/>}</StrictMode>);

@@ -4,6 +4,8 @@ import {getJson} from "./api";
 import {availableJobs,chartRows,display,filterRows,isReport} from "./report-model";
 import type {Report} from "./report-model";
 import {demoReports} from "./demo-reports";
+import {DocumentView} from "./DocumentView";
+import {reportDocument} from "../../cloudflare/report-document.mjs";
 
 function Bars({rows,label,metric}:{rows:Record<string,unknown>[];label:string;metric:string}){
  const valid=chartRows(rows,metric).slice(-30);
@@ -21,9 +23,9 @@ function DataTable({rows}:{rows:Record<string,unknown>[]}){
 }
 function Metrics({result}:{result:Record<string,unknown>}){return <div className="report-metrics">{Object.entries(result).map(([key,value])=><div key={key}><span>{key.replaceAll("_"," ")}</span><strong>{display(value)}</strong></div>)}</div>;}
 function Engineering({result}:{result:Record<string,unknown>}){return <div className="engineering-grid">{Object.entries(result).map(([key,value])=>{const item=value as {available?:boolean;metrics?:Record<string,unknown>|null;reason?:string};return <section key={key}><h3>{key.replaceAll("_"," ")}</h3>{item?.available&&item.metrics?<Metrics result={item.metrics}/>:<p className="report-message">Unavailable · {item?.reason?.replaceAll("_"," ")??"No data"}</p>}</section>;})}</div>;}
-export function ReportView({workspace,jobs,command,demo}:{workspace:string;jobs:Job[];command:string;demo:boolean}){
+export function ReportView({workspace,jobs,command,demo,initialJob}:{workspace:string;jobs:Job[];command:string;demo:boolean;initialJob?:string}){
  const candidates=availableJobs(jobs,command);
- const [chosen,setChosen]=useState("");
+ const [chosen,setChosen]=useState(initialJob??"");
  const job=candidates.find(j=>j.id===chosen)??candidates[0];
  const [loaded,setLoaded]=useState<{key:string;report?:Report;error?:boolean}|null>(null);
  const [retry,setRetry]=useState(0);
@@ -37,5 +39,5 @@ export function ReportView({workspace,jobs,command,demo}:{workspace:string;jobs:
  const link=document.createElement("a");link.href="/api/v1/workspaces/"+encodeURIComponent(workspace)+"/jobs/"+encodeURIComponent(job.id)+"/export?format="+encodeURIComponent(format);link.download="git-insights."+({markdown:"md"}[format as "markdown"]??format);link.click();
  }
  if(!job)return <p className="report-message">No completed {command} report for this selection.</p>;
- return <><div className="report-toolbar"><label><span>Snapshot</span><select value={job.id} onChange={e=>setChosen(e.target.value)}>{candidates.map(j=><option key={j.id} value={j.id}>{j.revision.slice(0,7)} · {new Date(j.created_at*1000).toLocaleDateString()}</option>)}</select></label>{report&&<div className="report-exports">{(demo?["json"]:["json","csv","markdown","html"]).map(format=><button key={format} onClick={()=>download(format)}>{format.toUpperCase()}</button>)}</div>}</div>{report?<><div className="report-context">Revision {report.scope.resolved_revision?.slice(0,12)} · {report.scope.since??"All dates"}{report.scope.until?" – "+report.scope.until:""}{report.shallow?" · Incomplete shallow history":""}</div>{Array.isArray(report.result)?<>{command==="activity"&&<Bars rows={report.result} label="period" metric="commits"/>}{command==="contributors"&&<Bars rows={report.result.slice(0,10)} label="name" metric="commits"/>}{command==="hotspots"&&<Bars rows={report.result.slice(0,10)} label="path" metric="commits"/>}<DataTable key={key} rows={report.result}/></>:command==="engineering"?<Engineering result={report.result}/>:<Metrics result={report.result}/>}</>:loaded?.key===key&&loaded.error?<div className="report-message" role="alert">Report unavailable. <button onClick={()=>setRetry(n=>n+1)}>Retry</button></div>:<p role="status" className="report-message">Loading report…</p>}</>;
+ return <><div className="report-toolbar"><label><span>Snapshot</span><select value={job.id} onChange={e=>setChosen(e.target.value)}>{candidates.map(j=><option key={j.id} value={j.id}>{j.revision.slice(0,7)} · {new Date(j.created_at*1000).toLocaleDateString()}</option>)}</select></label>{report&&<div className="report-exports">{(demo||command==="comprehensive"?["json"]:["json","csv","markdown","html"]).map(format=><button key={format} onClick={()=>download(format)}>{format.toUpperCase()}</button>)}</div>}</div>{report?<><div className="report-context">Revision {report.scope.resolved_revision?.slice(0,12)} · {report.scope.since??"All dates"}{report.scope.until?" – "+report.scope.until:""}{report.shallow?" · Incomplete shallow history":""}</div>{command==="comprehensive"?<DocumentView key={key} blocks={reportDocument(report)}/>:Array.isArray(report.result)?<>{command==="activity"&&<Bars rows={report.result} label="period" metric="commits"/>}{command==="contributors"&&<Bars rows={report.result.slice(0,10)} label="name" metric="commits"/>}{command==="hotspots"&&<Bars rows={report.result.slice(0,10)} label="path" metric="commits"/>}<DataTable key={key} rows={report.result}/></>:command==="engineering"?<Engineering result={report.result}/>:<Metrics result={report.result}/>}</>:loaded?.key===key&&loaded.error?<div className="report-message" role="alert">Report unavailable. <button onClick={()=>setRetry(n=>n+1)}>Retry</button></div>:<p role="status" className="report-message">Loading report…</p>}</>;
 }
