@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "include": [
+    "/api/v1/*",
+    "/auth/*",
+    "/webhooks/github",
+    "/health"
+  ],
+  "exclude": []
+}

@@ -5,6 +5,13 @@ import {exportReport} from "./report-export.mjs";
 import {Schedules} from "./schedules.mjs";
 const enc=new TextEncoder();
 const ID="[a-f0-9]{32}";
+// Optional deployment-specific gate for an operator-only hosted pilot.
+function requireHostedActor(env,actor){
+ if(env.GI_ALLOWED_GITHUB_ACTOR!==undefined && String(actor)!==env.GI_ALLOWED_GITHUB_ACTOR)throw new JobError(403,"hosted_pilot_restricted");
+}
+function requireHostedConfig(env){
+ if(env.GI_ALLOWED_GITHUB_ACTOR!==undefined && (!/^[1-9]\d*$/.test(env.GI_ALLOWED_GITHUB_ACTOR)||!["GITHUB_APP_ID","GITHUB_CLIENT_ID","GITHUB_CLIENT_SECRET","GITHUB_PRIVATE_KEY","GITHUB_WEBHOOK_SECRET","SESSION_KEY"].every(k=>typeof env[k]==="string"&&env[k].length)))throw new JobError(503,"setup_required");
+}
 function json(data,status=200,headers={}){return Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",...headers}});}
 function cookie(request,name){return (request.headers.get("Cookie")??"").split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="))?.slice(name.length+1)??"";}
 function setCookie(name,value,age){return name+"="+value+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age="+age;}
@@ -57,6 +64,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(path==="/authorize"||path==="/grant"){
     if(method!=="POST"||!await secretMatch(request,env.AUTH_BROKER_SECRET))throw new JobError(404,"not_found");
     const data=await body(request),actor=requirePositive(data.actor),iid=requirePositive(data.installation_id),rid=requirePositive(data.repository_id);
+    requireHostedConfig(env);requireHostedActor(env,actor);
     const sessions=sessionFactory(env),github=githubFactory(env);
     const session=await sessions.actor(actor),common={allowed:true,actor,installation_id:iid,repository_id:rid};
     if(path==="/grant")return json({...common,...await github.grant(session.token,actor,iid,rid,data.command)});
@@ -64,6 +72,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    }
    if(url.origin!==env.PUBLIC_ORIGIN)throw new JobError(404,"not_found");
    if(path==="/health"&&method==="GET")return json({status:"ok"});
+   requireHostedConfig(env);
    if(path==="/webhooks/github"&&method==="POST")return await webhook(request,env);
    if(!path.startsWith("/api/v1/")&&!path.startsWith("/auth/")){
     if(method!=="GET"&&method!=="HEAD"||path.startsWith("/internal/")||path.startsWith("/runner/")||path.startsWith("/service/"))throw new JobError(404,"not_found");
@@ -78,7 +87,9 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(method==="GET"&&path==="/auth/callback"){
     const verifier=await sessions.consume(url.searchParams.get("state")??"",cookie(request,"__Host-gi_oauth"));
     const code=url.searchParams.get("code");if(!code)throw new JobError(403,"login_failed");
-    const tokens=await github.exchange(code,verifier),identity=await github.identity(tokens.access_token),session=await sessions.create(identity,tokens);
+    const tokens=await github.exchange(code,verifier),identity=await github.identity(tokens.access_token);
+    requireHostedActor(env,identity.id);
+    const session=await sessions.create(identity,tokens);
     const old=cookie(request,"__Host-gi_session");if(old)await sessions.revoke(await sha256(old));
     return redirect("/",[setCookie("__Host-gi_session",session.sid,Math.max(0,session.expires-nowSeconds())),setCookie("__Host-gi_oauth","",0)]);
    }
@@ -86,6 +97,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(bearer&&!auth.startsWith("Bearer "))throw new JobError(401,"authentication_required");
    if(!bearer&&method!=="GET"&&request.headers.get("Origin")!==env.PUBLIC_ORIGIN)throw new JobError(403,"origin_required");
    const credential=bearer?auth.slice(7):cookie(request,"__Host-gi_session"),session=await sessions.session(credential,bearer),actor=session.actor,token=session.token;
+   requireHostedActor(env,actor);
    const budget=await stmt("INSERT INTO api_budget VALUES(?,?,1) ON CONFLICT(actor,bucket) DO UPDATE SET requests=MIN(requests+1,121) RETURNING requests",actor,Math.floor(nowSeconds()/60)).first();
    if(budget.requests>120)return json({error:"rate_limited"},429,{"Retry-After":"60"});
    const identity=await github.identity(token);if(identity.id!==actor)throw new JobError(401,"authentication_required");
