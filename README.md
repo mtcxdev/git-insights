@@ -56,6 +56,7 @@ The portable deployment uses a Python API with SQLite, a React dashboard and a s
 - [GitHub App setup](docs/github-app.md)
 - [Portable Docker setup](docs/deployment.md)
 - [Native Cloudflare setup](docs/native-deployment.md)
+- [Render scanner setup (restricted testing)](docs/render-deployment.md)
 - [HTTP API and remote CLI](docs/api.md)
 - [Scheduling](docs/scheduling.md)
 - [Hosted operations and privacy](docs/hosted-operations.md)

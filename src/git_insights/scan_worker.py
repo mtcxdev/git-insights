@@ -26,6 +26,9 @@ def git_env(root: Path) -> dict[str, str]:
 
 def run_git(root: Path, args: list[str], env: dict[str, str]) -> None:
     result = subprocess.run(["git", "-c", "core.hooksPath=" + os.devnull,
+                             "-c", "pack.threads=1", "-c", "pack.windowMemory=16m",
+                             "-c", "core.deltaBaseCacheLimit=16m", "-c", "core.packedGitLimit=32m",
+                             "-c", "core.packedGitWindowSize=8m", "-c", "fetch.unpackLimit=1",
                              "-c", "http.followRedirects=false",
                              "-c", "credential.helper=", *args],
                             cwd=root, env=env, stdin=subprocess.DEVNULL,

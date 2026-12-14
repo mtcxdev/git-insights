@@ -19,3 +19,5 @@ Copy .env.native.example to an ignored .env.native and set the protected HTTPS o
 Workspace creation, GitHub installation/repository connection, scan submission and cancellation forms are wired to both adapters. Native schedule endpoints: GET/POST /api/v1/workspaces/{id}/schedules, POST /api/v1/workspaces/{id}/schedules/{schedule}/disable. POST body: repository_id, interval_seconds (900–2592000), on_push, options. Scheduled policies are native-only for now; browser schedule forms, member management, connection deletion controls and live browser inspection remain outstanding.
 
 CI tests mock GitHub and Cloudflare bindings. Real D1/R2/Queues semantics, actual OAuth, Access-protected runner callbacks, resource quotas and a complete remote scan still need staging verification. The deployment checkpoint remains partial until live verification and per-job runner isolation are completed.
+
+For a managed Docker service instead of a Linux VPS, see [Render scanner setup](render-deployment.md). The free-tier profile is for restricted testing and uses smaller scan budgets.

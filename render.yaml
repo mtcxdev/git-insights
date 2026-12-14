@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: git-insights-scanner
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.render
+    dockerContext: .
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 30
+    envVars:
+      - key: GI_NATIVE_ORIGIN
+        sync: false
+      - key: GI_RUNNER_SECRET
+        sync: false
+      - key: GI_ACCESS_CLIENT_ID
+        sync: false
+      - key: GI_ACCESS_CLIENT_SECRET
+        sync: false

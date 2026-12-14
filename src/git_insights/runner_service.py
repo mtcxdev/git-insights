@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from threading import Event
 from datetime import date
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler
@@ -54,17 +55,15 @@ class RunnerClient:
         return json.loads(raw)
 
 
-def main():
-    client=RunnerClient(os.environ["GI_RUNNER_SECRET"],os.environ.get("GI_NATIVE_ORIGIN"),
-                        os.environ.get("GI_ACCESS_CLIENT_ID"),os.environ.get("GI_ACCESS_CLIENT_SECRET"))
+def run(client, *, scratch: Path, limits: ScanLimits, poll_seconds: int = 5, stop: Event | None = None):
+    """Run a single-slot poller with bounded idle and failure backoff."""
     request=client.request
-    scratch=Path("/scratch")
-    limits=ScanLimits()
-    while True:
+    stop=stop if stop is not None else Event()
+    while not stop.is_set():
         try:
-            item=request("claim",{})["job"]
+            item=request("claim",{},timeout=15)["job"]
             if not item:
-                time.sleep(5)
+                stop.wait(poll_seconds)
                 continue
             job=item["id"]
             lease=item["lease"]
@@ -73,7 +72,7 @@ def main():
             cancelled=False
             def cancellation():
                 nonlocal last_check,cancelled
-                if cancelled:
+                if cancelled or stop.is_set():
                     return True
                 now=time.monotonic()
                 if now-last_check>=2:
@@ -102,7 +101,13 @@ def main():
             finally:
                 item=None
         except Exception:
-            time.sleep(10)
+            stop.wait(max(10,poll_seconds))
+
+
+def main():
+    client=RunnerClient(os.environ["GI_RUNNER_SECRET"],os.environ.get("GI_NATIVE_ORIGIN"),
+                        os.environ.get("GI_ACCESS_CLIENT_ID"),os.environ.get("GI_ACCESS_CLIENT_SECRET"))
+    run(client,scratch=Path("/scratch"),limits=ScanLimits())
 
 
 if __name__=="__main__":
