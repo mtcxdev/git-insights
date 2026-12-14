@@ -16,7 +16,7 @@ export async function onRequest(context) {
   if(checked.status===403)return redirect("/signin?error=restricted");
   if(checked.status!==204)return new Response("Dashboard unavailable",{status:503,headers:noStore});
   if(path!=="/dashboard")return redirect("/dashboard");
-  const asset=await context.next(new Request(origin+"/index.html",request));
+  const asset=await context.next(new Request(origin+"/",request));
   const headers=new Headers(asset.headers);for(const [k,v] of Object.entries(noStore))headers.set(k,v);
   return new Response(asset.body,{status:asset.status,headers});
  }
