@@ -75,8 +75,20 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(path==="/health"&&method==="GET")return json({status:"ok"});
    requireHostedConfig(env);
    if(path==="/webhooks/github"&&method==="POST")return await webhook(request,env);
+   if(path==="/auth/session"&&method==="GET"){
+    const session=await sessionFactory(env).session(cookie(request,"__Host-gi_session"));
+    requireHostedActor(env,session.actor);
+    const identity=await githubFactory(env).identity(session.token);
+    if(identity.id!==session.actor)throw new JobError(401,"authentication_required");
+    return new Response(null,{status:204,headers:{"Cache-Control":"no-store"}});
+   }
    if(!path.startsWith("/api/v1/")&&!path.startsWith("/auth/")){
     if(method!=="GET"&&method!=="HEAD"||path.startsWith("/internal/")||path.startsWith("/runner/")||path.startsWith("/service/"))throw new JobError(404,"not_found");
+    if(path==="/dashboard"||path.startsWith("/dashboard/")){
+     const session=await sessionFactory(env).session(cookie(request,"__Host-gi_session"));
+     requireHostedActor(env,session.actor);
+     if((await githubFactory(env).identity(session.token)).id!==session.actor)throw new JobError(401,"authentication_required");
+    }
     const res=await env.ASSETS.fetch(request),headers=new Headers(res.headers);
     headers.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
     headers.set("X-Content-Type-Options","nosniff");return new Response(res.body,{status:res.status,headers});
@@ -97,7 +109,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     oauthStage="create_session";
     const session=await sessions.create(identity,tokens);
     const old=cookie(request,"__Host-gi_session");if(old)await sessions.revoke(await sha256(old));
-    return redirect("/",[setCookie("__Host-gi_session",session.sid,Math.max(0,session.expires-nowSeconds())),setCookie("__Host-gi_oauth","",0)]);
+    return redirect("/dashboard",[setCookie("__Host-gi_session",session.sid,Math.max(0,session.expires-nowSeconds())),setCookie("__Host-gi_oauth","",0)]);
    }
    const auth=request.headers.get("Authorization"),bearer=auth!==null;
    if(bearer&&!auth.startsWith("Bearer "))throw new JobError(401,"authentication_required");
@@ -180,7 +192,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     }
    }
    throw new JobError(404,"not_found");
-  }catch(error){if(oauthStage)console.warn(JSON.stringify({event:"oauth_callback_failed",stage:oauthStage,kind:error instanceof JobError?error.code: error?.name==="TypeError"&&/illegal invocation|incorrect this reference/i.test(String(error.message))?"invalid_fetch_receiver": ["TypeError","OperationError","AbortError","TimeoutError","DataError"].includes(error?.name)?error.name:"unexpected"}));return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
+  }catch(error){if(oauthStage)console.warn(JSON.stringify({event:"oauth_callback_failed",stage:oauthStage,kind:error instanceof JobError?error.code: error?.name==="TypeError"&&/illegal invocation|incorrect this reference/i.test(String(error.message))?"invalid_fetch_receiver": ["TypeError","OperationError","AbortError","TimeoutError","DataError"].includes(error?.name)?error.name:"unexpected"}));const path=new URL(request.url).pathname;if(path==="/auth/callback")return redirect("/signin?error="+(error instanceof JobError&&error.code==="hosted_pilot_restricted"?"restricted":"oauth"),[setCookie("__Host-gi_oauth","",0)]);if((path==="/dashboard"||path.startsWith("/dashboard/"))&&error instanceof JobError&&[401,403].includes(error.status))return redirect("/signin?error="+(error.status===403?"restricted":"session"),[]);return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
  },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await env.DB.prepare("DELETE FROM api_budget WHERE bucket<?").bind(Math.floor(nowSeconds()/60)-60).run();await new Schedules(env).tick(sessions,githubFactory(env));}};
 }
 export default application();

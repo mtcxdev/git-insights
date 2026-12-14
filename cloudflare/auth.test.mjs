@@ -123,3 +123,6 @@ test("default GitHub transport preserves the Worker global fetch receiver",async
   assert.equal(calls,2);
  }finally{globalThis.fetch=original;}
 });
+
+
+test("browser session gate rejects missing and revoked cookies",async()=>{const f=fixture();assert.equal((await f.call("/auth/session")).status,401);const sid=await f.login(1,"alice");assert.equal((await f.call("/auth/session",{sid})).status,204);await f.sessions.revoke((await f.sessions.session(sid)).hash);assert.equal((await f.call("/auth/session",{sid})).status,401);});

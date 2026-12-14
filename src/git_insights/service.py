@@ -98,7 +98,16 @@ class Service(Application):
                 self.control.finish(job,lease,error_code="scan_failed")
             return self.response(200,{"ok":True})
         if e["REQUEST_METHOD"]=="GET" and not path.startswith(("/api/","/auth/","/webhooks/")) and path!="/health":
-            if path=="/":
+            if path in ("/","/signin","/login","/dashboard","/dashboard/"):
+                if path.startswith("/dashboard"):
+                    try:
+                        if e.get("HTTP_AUTHORIZATION"):
+                            raise ApiError(401,"authentication_required")
+                        self.authenticate(e)
+                    except ApiError as exc:
+                        if exc.status in (401,403):
+                            return self.response(302,b"",[("Location","/signin?error=session")])
+                        raise
                 target=self.assets/"index.html"
             elif path.startswith("/assets/"):
                 target=(self.assets/path.lstrip("/")).resolve()

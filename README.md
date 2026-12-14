@@ -76,3 +76,5 @@ Install the optional server/deploy extras to exercise authenticated API and serv
 ## License and support
 
 [MIT](LICENSE). No paid feature gates, billing, license activation or commercial-use restriction. [GitHub sponsorship](https://github.com/sponsors/mtcxdev) is entirely optional. See [SECURITY.md](SECURITY.md) to report a vulnerability privately.
+
+The hosted site uses `/` for the public landing page, `/signin` for GitHub sign-in and `/dashboard` for authenticated workspaces. Dashboard documents and APIs require server-side authorization; hosted access remains operator-only.

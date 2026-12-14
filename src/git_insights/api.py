@@ -170,7 +170,7 @@ class Application:
             old=cookie(e,"__Host-gi_session")
             if old:
                 self.sessions.revoke(old)
-            return self.response(302,b"",[("Location","/"),("Set-Cookie","__Host-gi_session="+sid+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400"),("Set-Cookie","__Host-gi_oauth=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")])
+            return self.response(302,b"",[("Location","/dashboard"),("Set-Cookie","__Host-gi_session="+sid+"; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=86400"),("Set-Cookie","__Host-gi_oauth=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0")])
         if method=="POST" and path=="/webhooks/github":
             headers={k[5:].replace("_","-"):v for k,v in e.items() if k.startswith("HTTP_")}
             accepted=self.scheduler.webhook(body(e,2*1024*1024),headers,self.webhook_secret)

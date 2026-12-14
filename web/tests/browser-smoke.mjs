@@ -23,6 +23,10 @@ try{
    return json({error:"not_found"},404);
   });
   await page.goto(origin+"/");
+  await page.getByRole("heading",{name:"Understand your Git history."}).waitFor();
+  await page.goto(origin+"/signin");
+  await page.getByRole("heading",{name:/Sign in to Git Insights|Welcome back/}).waitFor();
+  await page.goto(origin+"/dashboard");
   await page.getByRole("heading",{name:"Overview",exact:true}).waitFor();
   await page.locator(".repo-row").filter({hasText:"fixture/private"}).waitFor();
   const mobile=viewport.width<760;
@@ -46,7 +50,7 @@ try{
   assert.equal(await page.getByRole("button",{name:"Delete account",exact:true}).isEnabled(),false);
   await page.getByLabel("Type DELETE to confirm").fill("DELETE");
   await page.getByRole("button",{name:"Delete account",exact:true}).click();
-  await page.getByRole("link",{name:"Sign in with GitHub"}).waitFor();
+  await page.getByRole("link",{name:"Continue with GitHub"}).waitFor();
   assert.equal(deleteCalled,true);
   assert.deepEqual(errors,[]);
   await context.close();
