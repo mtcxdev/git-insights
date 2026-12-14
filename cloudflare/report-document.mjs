@@ -56,7 +56,12 @@ export function reportDocument(report){
  return blocks;
 }
 // Escape markup metacharacters without escaping ordinary punctuation or underscores in generated labels.
-export const markdownCell=v=>Array.from(scalar(v),c=>("&<>|\\[]!*_#~:./@()+-=".includes(c)||c.charCodeAt(0)===96||c.charCodeAt(0)<32||c.charCodeAt(0)===127)?"&#"+c.charCodeAt(0)+";":c).join("");
+export const markdownCell=v=>{
+ const raw=scalar(v),escape=c=>"&#"+c.charCodeAt(0)+";";
+ const literal=c=>("&<>|\\[]!*_#~".includes(c)||c.charCodeAt(0)===96||c.charCodeAt(0)<32||c.charCodeAt(0)===127)?escape(c):c;
+ // GFM can link bare URLs and emails; neutralize their punctuation while retaining readable prose.
+ return raw.split(/((?:https?:\/\/|www\.|mailto:)[^\s]+|[^\s@]+@[^\s@]+\.[^\s@]+)/gi).map((part,i)=>Array.from(part,c=>i%2&&/[.:/@]/.test(c)?escape(c):literal(c)).join("")).join("").replace(/^(?:[-+=]|\d+[.)])(?=\s)/,prefix=>Array.from(prefix,escape).join(""));
+};
 export const htmlCell=v=>scalar(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 export function documentMarkdown(blocks){
  return blocks.map(b=>b.kind==="heading"?"#".repeat(b.level)+" "+markdownCell(b.text):b.kind==="paragraph"?markdownCell(b.text):["| "+b.columns.map(markdownCell).join(" | ")+" |","| "+b.columns.map(()=>"---").join(" | ")+" |",...b.rows.map(row=>"| "+row.map(markdownCell).join(" | ")+" |")].join("\n")).join("\n\n")+"\n";
