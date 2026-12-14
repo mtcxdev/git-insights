@@ -43,3 +43,18 @@ class ExportTests(unittest.TestCase):
     def test_invalid_format(self):
         with self.assertRaises(ValueError):
             export_report(self.report,"pdf")
+
+    def test_comprehensive_sections_are_readable(self):
+        report = {"schema_version":2,"command":"comprehensive","scope":{"resolved_revision":"abc"},
+                  "result":{"sections":{"overview":{"status":"complete","metrics":{"commits":7,"contributors":1}},
+                  "security":{"status":"partial","metrics":{"findings":[{"path":"<script>|bad","kind":"heuristic"}]}}},
+                  "coverage":{"status":"partial","not_collected":["advisories"]}}}
+        md = export_report(report, "markdown")
+        self.assertIn("## Executive summary", md)
+        self.assertIn("## Security", md)
+        self.assertNotIn("<script>", md)
+        self.assertIn("&#124;", md)
+        self.assertIn("## Analysis limitations", md)
+        self.assertNotIn("<script>", export_report(report, "html"))
+        with self.assertRaises(ValueError):
+            export_report(report, "csv")

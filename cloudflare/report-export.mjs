@@ -1,8 +1,6 @@
 import {JobError} from "./jobs.mjs";
 import {reportDocument,documentMarkdown,documentHtml} from "./report-document.mjs";
 const text=v=>v===null||v===undefined?"Unavailable":typeof v==="string"?v:JSON.stringify(v);
-const escape=v=>text(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const md=v=>Array.from(text(v),c=>/[!-\/:-@\[-`{-~\x00-\x1f\x7f]/.test(c)?"&#"+c.charCodeAt(0)+";":c).join("");
 function csv(v){let s=text(v);if(typeof v!=="number"&&(/^[\s\x00-\x1f]*[=+\-@＝＋－＠]/u.test(s)||/^[\t\r\n]/.test(s)))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}
 export function exportReport(report,format){
  if(format==="json")return {text:JSON.stringify(report,null,2)+"\n",mime:"application/json; charset=utf-8",ext:"json"};

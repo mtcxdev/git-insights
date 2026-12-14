@@ -3,6 +3,7 @@ WORKDIR /build
 COPY web/package*.json ./
 RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 COPY web/ ./
+COPY cloudflare/report-document.mjs cloudflare/report-document.d.mts /cloudflare/
 RUN npm run build
 
 FROM python:3.12-slim-bookworm AS base
