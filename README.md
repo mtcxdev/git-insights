@@ -4,6 +4,8 @@ Local-first, MIT-licensed Git repository intelligence, with experimental GitHub-
 
 **Release status:** 0.1.0 development candidate. The offline CLI has passed the cross-platform CI matrix. The portable backend and native Cloudflare adapters are implemented and tested with synthetic fixtures; public hosted service, real GitHub App authentication and production scanner isolation are not validated. Do not use the experimental remote service for untrusted multi-tenant private repositories.
 
+**Interactive dashboard preview:** https://git-insights.pages.dev/ — synthetic sample data only; live GitHub authentication and scanning are not enabled.
+
 ## Install the local CLI
 
 Requires Python 3.10 or later and Git on PATH. Use a virtual environment:

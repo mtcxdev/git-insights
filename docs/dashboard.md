@@ -1,6 +1,6 @@
 # Dashboard foundation
 
-The React/TypeScript SPA lives in web/. Node 22.12+ is required. Run npm install and npm run dev from web/. Open /?demo=1 in Vite development mode for a clearly labelled synthetic workspace, repository and job preview. Production builds never enable the fixture mode.
+The React/TypeScript SPA lives in web/. Node 22.12+ is required. Run npm install and npm run dev from web/. Open /?demo=1 in Vite development mode for a clearly labelled synthetic workspace, repository and job preview. Standard authenticated production builds never enable fixture mode. The separate `npm run build:pages` command explicitly builds a static, read-only sample-data preview for Cloudflare Pages. It cannot authenticate, connect repositories, run scans or mutate accounts. Do not use that build for the authenticated backend.
 
 The default mode requests same-origin authenticated JSON from GET /api/v1/dashboard and GET /api/v1/workspaces/{id}/dashboard; these are proposed contracts, not implemented HTTP endpoints. The SPA must not be treated as a deployed service. Backend responses must contain only repositories and jobs currently accessible to the session identity. No credentials, report contents or tenant IDs are persisted by the frontend; only the theme preference is saved. Workspace changes clear repository selection and cancel outstanding requests. API errors are displayed, not replaced with demo data.
 
