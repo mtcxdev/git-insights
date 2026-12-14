@@ -14,3 +14,6 @@ Canonical origin, browser-bound PKCE/OAuth state, HttpOnly Secure SameSite cooki
 
 ## Remaining work
 Full dependency and OS advisory scanning, third-party penetration testing, per-job isolation, per-IP edge abuse controls, review of all repository disclosure/privacy flows, session revocation races and concurrent access changes, load and adversarial fuzz testing. Do not represent this pilot as ready for unrestricted private repository processing.
+
+## AI operational hardening
+A successful comprehensive scan and a user-requested interpretation now notify the existing queue; the maintenance cron remains the recovery path. The existing durable lease, authorization, consent and 20-call daily budget still govern inference. The output limit is 4096 tokens; concise structured responses are requested. Failure diagnostics identify only the stage (provider, parse, validation or authorization), never prompts, responses or credentials.

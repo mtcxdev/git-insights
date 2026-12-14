@@ -77,7 +77,7 @@ export default {
         catch(error){if(error instanceof JobError&&error.status===404)return response({active:false});throw error;}
       }
       if(path==="/runner/finish"){
-        if("report" in data)return response(await jobs.publish(data.job_id,data.lease,data.report,authorize));
+        if("report" in data){const published=await jobs.publish(data.job_id,data.lease,data.report,authorize);if(data.report.command==="comprehensive"&&env.GI_ENABLE_AI==="1"){try{await env.SCAN_QUEUE.send({kind:"interpret"});}catch{/* cron recovers */}}return response(published);}
         await jobs.fail(data.job_id,data.lease,false);return response({ok:true});
       }
       return response({error:"not_found"},404);
@@ -87,6 +87,7 @@ export default {
     const jobs=new Jobs(env);
     for(const message of batch.messages){
       try{
+        if(message.body?.kind==="interpret"){await new Interpretations(env).tick((...args)=>broker(env,...args));message.ack();continue;}
         if(!message.body||typeof message.body.job_id!=="string"||!/^[a-f0-9]{32}$/.test(message.body.job_id)){message.ack();continue;}
         await jobs.ready(message.body.job_id);message.ack();
       }catch{message.retry({delaySeconds:30});}

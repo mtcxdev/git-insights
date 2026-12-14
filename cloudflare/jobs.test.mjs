@@ -195,7 +195,7 @@ test("AI packet excludes private strings and validates evidence references",asyn
 });
 test("private interpretation requires consent, preserves evidence and cascades on deletion",async()=>{
  const {Interpretations,MODEL}=await import("./interpretation.mjs"),f=fixture(),{id}=await evidenceFixture(f);
- let calls=0;f.env.GI_ENABLE_AI="1";f.env.AI={run:async(model,input)=>{calls++;assert.equal(model,MODEL);assert.equal(input.max_tokens,2400);assert.ok(!JSON.stringify(input).includes("private-name"));return {response:narrative};}};
+ let calls=0;f.env.GI_ENABLE_AI="1";f.env.AI={run:async(model,input)=>{calls++;assert.equal(model,MODEL);assert.equal(input.max_tokens,4096);assert.ok(!JSON.stringify(input).includes("private-name"));return {response:narrative};}};
  const ai=new Interpretations(f.env,()=>1000),authorize=async()=>({private:true});
  await ai.tick(authorize);assert.equal(calls,0);
  await assert.rejects(ai.request(1,f.w,id,{consent:false,regenerate:false},authorize),e=>e.code==="private_consent_required");
