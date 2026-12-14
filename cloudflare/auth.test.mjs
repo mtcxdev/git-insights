@@ -11,7 +11,7 @@ import {Schedules} from "./schedules.mjs";
 function fixture(){
  const db=new DatabaseSync(":memory:");
  db.exec("PRAGMA foreign_keys=ON");
- for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+ for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql","0007_analysis_runs.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
  function bind(sql,args=[]){return {sql,args,bind:(...values)=>bind(sql,values),first:async()=>db.prepare(sql).get(...args)??null,all:async()=>({results:db.prepare(sql).all(...args)}),run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})};}
  const DB={prepare:sql=>bind(sql),batch:async statements=>{db.exec("BEGIN");try{const rows=statements.map(s=>({meta:{changes:Number(db.prepare(s.sql).run(...s.args).changes)}}));db.exec("COMMIT");return rows;}catch(e){db.exec("ROLLBACK");throw e;}}};
  const origin="https://example.test",env={DB,PUBLIC_ORIGIN:origin,SESSION_KEY:b64(new Uint8Array(32).fill(9)),GITHUB_CLIENT_ID:"fixture",GITHUB_APP_ID:"7",GITHUB_WEBHOOK_SECRET:"fixture-secret",AUTH_BROKER_SECRET:"s".repeat(40),SCAN_QUEUE:{send:async()=>{}}};
@@ -126,3 +126,17 @@ test("default GitHub transport preserves the Worker global fetch receiver",async
 
 
 test("browser session gate rejects missing and revoked cookies",async()=>{const f=fixture();assert.equal((await f.call("/auth/session")).status,401);const sid=await f.login(1,"alice");assert.equal((await f.call("/auth/session",{sid})).status,204);await f.sessions.revoke((await f.sessions.session(sid)).hash);assert.equal((await f.call("/auth/session",{sid})).status,401);});
+
+
+test("analysis API is authenticated, origin-bound and creator-scoped",async()=>{
+ const f=fixture(),sid=await f.login(1,"alice"),other=await f.login(2,"bob"),headers={Origin:f.origin};
+ const w=(await (await f.call("/api/v1/workspaces",{method:"POST",sid,data:{name:"Team"},headers})).json()).id;
+ await f.call("/api/v1/workspaces/"+w+"/repositories",{method:"POST",sid,data:{installation_id:7,repository_id:8},headers});
+ const base="/api/v1/workspaces/"+w+"/analyses",data={mode:"all",request_key:"d".repeat(32)};
+ assert.equal((await f.call(base,{method:"POST",sid,data})).status,403);
+ const response=await f.call(base,{method:"POST",sid,data,headers});assert.equal(response.status,202);const {id}=await response.json();
+ assert.equal((await f.call(base+"/"+id,{sid:other})).status,404);
+ const detail=await (await f.call(base+"/"+id,{sid})).json();assert.equal(detail.items[0].status,"pending");
+ assert.equal((await f.call(base+"/"+id+"/cancel",{method:"POST",sid,data:{},headers})).status,200);
+ assert.equal((await (await f.call(base+"/"+id,{sid})).json()).status,"cancelled");
+});

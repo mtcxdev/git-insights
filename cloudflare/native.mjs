@@ -1,6 +1,7 @@
 // Native persistence/dispatch service. Public user auth is intentionally not exposed.
 // AUTH is a private service binding implementing current actor access + scoped token issuance.
 import {Jobs,JobError} from "./jobs.mjs";
+import {AnalysisRuns} from "./analysis-runs.mjs";
 const encoder=new TextEncoder();
 function authorized(request,secret){
   if(typeof secret!=="string"||secret.length<32)return false;
@@ -37,6 +38,14 @@ async function broker(env,actor,installation,repository,command=null){
       typeof grant.token!=="string"||!/^[!-~]{1,512}$/.test(grant.token)||!Number.isFinite(grant.expires_at)||grant.expires_at<=Date.now()/1000+300||grant.expires_at>Date.now()/1000+3700)throw new JobError(503,"invalid_grant");
   }
   return data;
+}
+async function resolveSnapshot(env,actor,installation,repository,revision){
+ if(!env.AUTH||typeof env.AUTH_BROKER_SECRET!=="string"||env.AUTH_BROKER_SECRET.length<32)throw new JobError(503,"authorization_unavailable");
+ const res=await env.AUTH.fetch("https://auth.internal/resolve",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+env.AUTH_BROKER_SECRET},body:JSON.stringify({actor,installation_id:installation,repository_id:repository,revision})});
+ if(!res.ok)throw new JobError([401,403,404].includes(res.status)?403:503,"authorization_unavailable");
+ const data=await res.json();
+ if(data.actor!==actor||data.installation_id!==installation||data.repository_id!==repository||data.allowed!==true||typeof data.revision!=="string"||!/^[a-f0-9]{40}$/.test(data.revision))throw new JobError(503,"revision_unavailable");
+ return data.revision;
 }
 export default {
   async fetch(request,env){
@@ -85,6 +94,7 @@ export default {
   async scheduled(_event,env){
     const jobs=new Jobs(env);
     await jobs.recover();
+    await new AnalysisRuns(env).tick((...args)=>resolveSnapshot(env,...args),3);
     await jobs.garbageCollect();
     const counts=(await env.DB.prepare("SELECT status,count(*) AS n FROM jobs GROUP BY status").all()).results;
     const oldest=await env.DB.prepare("SELECT min(created_at) AS t FROM jobs WHERE status='queued'").first();

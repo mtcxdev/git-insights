@@ -3,6 +3,7 @@ import {Github,Sessions,requirePositive,positive} from "./auth.mjs";
 import {Jobs,JobError,randomId,sha256,nowSeconds} from "./jobs.mjs";
 import {exportReport} from "./report-export.mjs";
 import {Schedules} from "./schedules.mjs";
+import {AnalysisRuns} from "./analysis-runs.mjs";
 const enc=new TextEncoder();
 const ID="[a-f0-9]{32}";
 // Optional deployment-specific gate for an operator-only hosted pilot.
@@ -62,13 +63,18 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
   let oauthStage=null;
   try{
    const url=new URL(request.url),path=url.pathname,method=request.method;
-   if(path==="/authorize"||path==="/grant"){
+   if(path==="/authorize"||path==="/grant"||path==="/resolve"){
     if(method!=="POST"||!await secretMatch(request,env.AUTH_BROKER_SECRET))throw new JobError(404,"not_found");
     const data=await body(request),actor=requirePositive(data.actor),iid=requirePositive(data.installation_id),rid=requirePositive(data.repository_id);
     requireHostedConfig(env);requireHostedActor(env,actor);
     const sessions=sessionFactory(env),github=githubFactory(env);
     const session=await sessions.actor(actor),common={allowed:true,actor,installation_id:iid,repository_id:rid};
     if(path==="/grant")return json({...common,...await github.grant(session.token,actor,iid,rid,data.command)});
+    if(path==="/resolve"){
+     const repo=await github.authorize(session.token,actor,iid,rid);
+     if(data.revision!==null&&data.revision!==undefined&&!/^[a-f0-9]{40}$/.test(data.revision))throw new JobError(400,"invalid_revision");
+     return json({...common,revision:data.revision??await github.revision(session.token,repo)});
+    }
     await github.authorize(session.token,actor,iid,rid);return json(common);
    }
    if(url.origin!==env.PUBLIC_ORIGIN)throw new JobError(404,"not_found");
@@ -167,6 +173,15 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(rest==="schedules"&&method==="POST"){const data=await body(request);return json({id:await new Schedules(env).create(actor,w,requirePositive(data.repository_id),data,authorize)},201);}
    match=rest.match(new RegExp("^schedules/("+ID+")/disable$"));
    if(method==="POST"&&match){await new Schedules(env).disable(actor,w,match[1],authorize);return json({ok:true});}
+   if(rest==="analyses"&&method==="POST")return json({id:await new AnalysisRuns(env).create(actor,w,await body(request))},202);
+   if(rest==="analyses"&&method==="GET")return json(await new AnalysisRuns(env).list(actor,w));
+   match=rest.match(new RegExp("^analyses/("+ID+")(?:/(cancel|retry))?$"));
+   if(match){
+    const runs=new AnalysisRuns(env),id=match[1],action=match[2];
+    if(method==="GET"&&!action)return json(await runs.detail(actor,w,id,authorize));
+    if(method==="POST"&&action==="cancel"){await runs.cancel(actor,w,id);return json({ok:true});}
+    if(method==="POST"&&action==="retry"){const data=await body(request);return json({id:await runs.retry(actor,w,id,data.request_key,authorize)},202);}
+   }
    if(method==="POST"&&rest==="jobs"){
     const data=await body(request),rid=requirePositive(data.repository_id),repo=await jobs.repository(actor,w,rid,true),verified=await authorize(actor,repo.installation_id,rid);
     const revision=data.revision??await github.revision(token,verified);return json({id:await jobs.submit(actor,w,rid,revision,data.options??{},authorize)},202);

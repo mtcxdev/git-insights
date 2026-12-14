@@ -8,7 +8,7 @@ import worker from "./native.mjs";
 function fixture(){
   const db=new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys=ON");
-  for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+  for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql","0007_analysis_runs.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
   const w="a".repeat(32),other="b".repeat(32),sha="c".repeat(40);
   db.exec("INSERT INTO users VALUES(1,'owner'),(2,'other'); INSERT INTO workspaces VALUES('"+w+"','Team',0),('"+other+"','Other',0); INSERT INTO members VALUES('"+w+"',1,'owner'),('"+other+"',2,'owner'); INSERT INTO repositories VALUES('"+w+"',8,7,'owner/repo',1);");
   function bind(sql,args=[]){
@@ -108,4 +108,63 @@ test("comprehensive command validates evidence and rejects incomplete or mismatc
  assert.equal(validComprehensive(report,sha,9),false);
  delete sections.health;
  assert.equal(validComprehensive(report,sha,8),false);
+});
+
+
+test("analysis run freezes selection, dispatches separate jobs and cancels only its own work",async()=>{
+ const {AnalysisRuns}=await import("./analysis-runs.mjs"),f=fixture();
+ f.db.prepare("INSERT INTO repositories VALUES(?,?,?,?,?)").run(f.w,9,7,"owner/second",0);
+ const runs=new AnalysisRuns(f.env,()=>1000),data={mode:"all",request_key:"d".repeat(32)};
+ const id=await runs.create(1,f.w,data);
+ assert.equal(await runs.create(1,f.w,data),id);
+ await assert.rejects(runs.create(1,f.w,{mode:"single",repository_ids:[8],request_key:data.request_key}),e=>e.code==="idempotency_conflict");
+ f.db.prepare("INSERT INTO repositories VALUES(?,?,?,?,?)").run(f.w,10,7,"owner/later",0);
+ const legacy=await f.submit();
+ const resolved=[];
+ await runs.tick(async(a,i,r)=>{resolved.push(r);return f.sha;},1);
+ assert.deepEqual(resolved,[8]);
+ let items=await runs.items(id);assert.equal(items.length,2);assert.equal(items[0].state,"dispatched");assert.equal(items[1].state,"pending");
+ assert.equal(items[0].revision,f.sha);
+ const authorize=async(a,i,r)=>({full_name:"owner/"+r});
+ const detail=await runs.detail(1,f.w,id,authorize);assert.equal(detail.counts.queued,1);assert.equal(detail.counts.pending,1);
+ await assert.rejects(runs.detail(2,f.other,id,authorize),e=>e.status===404);
+ await runs.cancel(1,f.w,id);
+ items=await runs.items(id);assert.equal(items[0].job_status,"cancelled");assert.equal(items[1].state,"cancelled");
+ assert.equal(f.db.prepare("SELECT status FROM jobs WHERE id=?").get(legacy).status,"queued");
+ assert.equal((await runs.detail(1,f.w,id,authorize)).status,"cancelled");
+});
+
+test("denied analysis child is unavailable without leaking repository data; other children proceed",async()=>{
+ const {AnalysisRuns}=await import("./analysis-runs.mjs"),f=fixture(),runs=new AnalysisRuns(f.env,()=>1000);
+ f.db.prepare("INSERT INTO repositories VALUES(?,?,?,?,?)").run(f.w,9,7,"owner/second",1);
+ const id=await runs.create(1,f.w,{mode:"selected",repository_ids:[8,9],request_key:"e".repeat(32)});
+ await runs.tick(async(a,i,r)=>{if(r===8)throw new JobError(403,"repository_unavailable");return f.sha;},2);
+ const detail=await runs.detail(1,f.w,id,async(a,i,r)=>{if(r===8)throw new JobError(403,"repository_unavailable");return {full_name:"owner/second"};});
+ assert.deepEqual(detail.items[0],{position:0,status:"unavailable",error_code:"repository_unavailable"});
+ assert.equal(detail.items[1].status,"queued");
+ assert.equal(detail.counts.unavailable,1);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM jobs").get().n,1);
+});
+
+test("analysis dispatch waits on duplicate active job without linking it, preserving pinned revision",async()=>{
+ const {AnalysisRuns}=await import("./analysis-runs.mjs"),f=fixture();
+ let now=1000;const runs=new AnalysisRuns(f.env,()=>now);
+ const existing=await f.jobs.submit(1,f.w,8,f.sha,{command:"comprehensive"},f.authorize);
+ const id=await runs.create(1,f.w,{mode:"single",repository_ids:[8],request_key:"f".repeat(32)});
+ await runs.tick(async()=>f.sha);
+ let item=(await runs.items(id))[0];assert.equal(item.state,"pending");assert.equal(item.job_id,null);assert.equal(item.revision,f.sha);
+ await f.jobs.ready(existing);const c=await f.jobs.claim();await f.jobs.fail(c.id,c.lease);
+ now+=61;await runs.tick(async(a,i,r,pinned)=>{assert.equal(pinned,f.sha);return pinned;});
+ item=(await runs.items(id))[0];assert.equal(item.state,"dispatched");assert.notEqual(item.job_id,existing);
+});
+
+test("revoked or expired runs cannot enqueue children",async()=>{
+ const {AnalysisRuns}=await import("./analysis-runs.mjs"),f=fixture();
+ let now=1000;const runs=new AnalysisRuns(f.env,()=>now);
+ const id=await runs.create(1,f.w,{mode:"all",request_key:"1".repeat(32)});
+ await runs.tick(async()=>{await runs.cancel(1,f.w,id);return f.sha;});
+ assert.equal(f.db.prepare("SELECT count(*) n FROM jobs").get().n,0);
+ const other=await runs.create(1,f.w,{mode:"all",request_key:"2".repeat(32)});
+ now+=86401;await runs.tick(async()=>{throw Error("must not resolve");});
+ assert.equal((await runs.items(other))[0].error_code,"analysis_expired");
 });
