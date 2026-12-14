@@ -2,6 +2,3 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
-/setup-github-app.html
-  Cache-Control: no-store
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action https://github.com; base-uri 'none'; frame-ancestors 'none'
