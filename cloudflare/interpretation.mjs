@@ -80,7 +80,7 @@ export class Interpretations{
   const row=await this.scope(actor,w,id,authorize);
   const item=await this.stmt("SELECT state,model,prompt_version,narrative,error_code,updated_at FROM interpretations WHERE job_id=? AND evidence_hash=?",id,row.sha256).first();
   if(!item)return {state:"not_requested",requires_consent:row.private,can_request:row.requested_by===actor&&row.role!=="viewer"};
-  return {state:item.state,model:item.model,prompt_version:item.prompt_version,updated_at:item.updated_at,error_code:item.error_code,narrative:item.state==="ready"?JSON.parse(item.narrative):null,requires_consent:row.private,can_request:row.requested_by===actor&&row.role!=="viewer"};
+  return {state:item.state,model:item.model,prompt_version:item.prompt_version,updated_at:item.updated_at,error_code:item.error_code,narrative:item.state==="ready"?JSON.parse(item.narrative):null,requires_consent:row.private||item.error_code==="private_consent_required",can_request:row.requested_by===actor&&row.role!=="viewer"};
  }
  async request(actor,w,id,data,authorize){
   if(!exact(data,["consent","regenerate"])||typeof data.consent!=="boolean"||typeof data.regenerate!=="boolean")throw new JobError(400,"invalid_interpretation");
@@ -108,6 +108,7 @@ export class Interpretations{
  }
  async tick(authorize){
   if(this.env.GI_ENABLE_AI!=="1"||!this.env.AI)return;
+  await this.stmt("DELETE FROM ai_budget WHERE day<?",Math.floor(this.clock()/86400)-7).run();
   await this.autoQueue();
   const item=await this.claim();if(!item)return;
   try{
@@ -129,7 +130,8 @@ export class Interpretations{
    const result=await this.env.AI.run(MODEL,{messages:[{role:"system",content:system},{role:"user",content:JSON.stringify(packet)}],response_format:{type:"json_schema",json_schema:schema},max_tokens:MAX_TOKENS,temperature:0.2,stream:false});
    const narrative=modelResult(result);
    if(!validateNarrative(narrative,packet))throw Error("invalid_output");
-   await this.scope(item.actor,row.workspace_id,item.job_id,authorize,true);
+   const finalScope=await this.scope(item.actor,row.workspace_id,item.job_id,authorize,true);
+   if(finalScope.private&&!item.private_consent){await this.finish(item,"failed","private_consent_required");return;}
    await this.finish(item,"ready",null,narrative);
   }catch(e){
    const terminal=e instanceof JobError&&[401,403,404,409].includes(e.status);

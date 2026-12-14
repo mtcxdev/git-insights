@@ -140,3 +140,9 @@ test("analysis API is authenticated, origin-bound and creator-scoped",async()=>{
  assert.equal((await f.call(base+"/"+id+"/cancel",{method:"POST",sid,data:{},headers})).status,200);
  assert.equal((await (await f.call(base+"/"+id,{sid})).json()).status,"cancelled");
 });
+
+
+test("AI interpretation export is labeled and evidence remains separate",async()=>{
+ const report={schema_version:2,command:"comprehensive",scope:{resolved_revision:"a".repeat(40)},result:{sections:{overview:{metrics:{commits:1,contributors:1},status:"complete"}},coverage:{status:"partial"}},interpretation:{state:"ready",model:"@cf/openai/gpt-oss-120b",narrative:{summary:"Illustrative interpretation.",findings:[{title:"Finding",severity:"info",detail:"Review the evidence.",evidence:["git-insights:overview"]}],recommendations:[],limitations:[]}}};
+ const md=exportReport(report,"markdown").text;assert.ok(md.includes("## AI interpretation"));assert.ok(md.includes("Illustrative interpretation."));assert.ok(md.includes("## Overview"));assert.ok(md.includes("verify against the evidence"));
+});

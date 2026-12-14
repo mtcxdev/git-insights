@@ -168,3 +168,66 @@ test("revoked or expired runs cannot enqueue children",async()=>{
  now+=86401;await runs.tick(async()=>{throw Error("must not resolve");});
  assert.equal((await runs.items(other))[0].error_code,"analysis_expired");
 });
+
+
+async function evidenceFixture(f,privateRepo=true){
+ const id=await f.jobs.submit(1,f.w,8,f.sha,{command:"comprehensive"},f.authorize);
+ await f.jobs.ready(id);const c=await f.jobs.claim();
+ const names=["overview","contributors","activity","churn","hotspots","health","engineering"];
+ const sections=Object.fromEntries(names.map(name=>[name,{evidence_id:"git-insights:"+name,source:name==="engineering"?"github_api":"git",observed_at:"2026-12-14T00:00:00Z",status:"complete",metrics:["contributors","activity","churn","hotspots"].includes(name)?{rows:[],total_rows:0,returned_rows:0}:{}}]));
+ sections.overview.metrics={commits:7,contributors:1,secret:"never-send-this"};
+ sections.contributors.metrics={rows:[{name:"private-name",email:"private-email",commits:7}],total_rows:1,returned_rows:1};
+ const report={schema_version:2,command:"comprehensive",shallow:false,scope:{resolved_revision:f.sha},context:{github_metadata:{repository_id:8,full_name:"private/repository",private:privateRepo}},result:{sections,coverage:{scope:"reachable_history_at_revision",status:"complete"}}};
+ await f.jobs.publish(id,c.lease,report,f.authorize);return {id,report};
+}
+const narrative={summary:"One contributor is recorded.",findings:[{title:"Contribution concentration",detail:"Review documentation and maintainability.",severity:"medium",evidence:["git-insights:overview"]}],recommendations:[{action:"Document setup",rationale:"Reduce dependence on individual knowledge.",priority:"medium",evidence:["git-insights:contributors"]}],limitations:["Tests were not executed."]};
+test("AI packet excludes private strings and validates evidence references",async()=>{
+ const {evidencePacket,validateNarrative,modelResult}=await import("./interpretation.mjs");
+ const f=fixture(),{report}=await evidenceFixture(f);
+ const packet=evidencePacket(report),raw=JSON.stringify(packet);
+ for(const secret of ["private/repository","private-name","private-email","never-send-this",f.sha])assert.ok(!raw.includes(secret));
+ assert.equal(packet.sections["git-insights:overview"].metrics.commits,7);
+ assert.equal(validateNarrative(narrative,packet),true);
+ assert.equal(validateNarrative({...narrative,findings:[{...narrative.findings[0],evidence:["made-up"]}]},packet),false);
+ assert.equal(validateNarrative({...narrative,summary:"<script>"} ,packet),false);
+ assert.deepEqual(modelResult({choices:[{message:{content:JSON.stringify(narrative)}}]}),narrative);
+ assert.deepEqual(modelResult({response:narrative}),narrative);
+});
+test("private interpretation requires consent, preserves evidence and cascades on deletion",async()=>{
+ const {Interpretations,MODEL}=await import("./interpretation.mjs"),f=fixture(),{id}=await evidenceFixture(f);
+ let calls=0;f.env.GI_ENABLE_AI="1";f.env.AI={run:async(model,input)=>{calls++;assert.equal(model,MODEL);assert.equal(input.max_tokens,2400);assert.ok(!JSON.stringify(input).includes("private-name"));return {response:narrative};}};
+ const ai=new Interpretations(f.env,()=>1000),authorize=async()=>({private:true});
+ await ai.tick(authorize);assert.equal(calls,0);
+ await assert.rejects(ai.request(1,f.w,id,{consent:false,regenerate:false},authorize),e=>e.code==="private_consent_required");
+ await ai.request(1,f.w,id,{consent:true,regenerate:false},authorize);
+ await ai.tick(authorize);assert.equal(calls,1);
+ assert.equal((await ai.read(1,f.w,id,authorize)).state,"ready");
+ assert.deepEqual((await ai.read(1,f.w,id,authorize)).narrative,narrative);
+ await ai.request(1,f.w,id,{consent:true,regenerate:false},authorize);await ai.tick(authorize);assert.equal(calls,1);
+ assert.equal(f.db.prepare("SELECT status FROM jobs WHERE id=?").get(id).status,"succeeded");
+ await assert.rejects(ai.read(2,f.other,id,authorize),JobError);
+ f.db.prepare("DELETE FROM jobs WHERE id=?").run(id);
+ assert.equal(f.db.prepare("SELECT count(*) n FROM interpretations").get().n,0);
+});
+test("public auto interpretation fails safely on malformed output and retries only once",async()=>{
+ const {Interpretations}=await import("./interpretation.mjs"),f=fixture(),{id}=await evidenceFixture(f,false);
+ f.db.prepare("UPDATE repositories SET private=0").run();
+ let now=1000,calls=0;f.env.GI_ENABLE_AI="1";f.env.AI={run:async()=>{calls++;return {response:{summary:"invalid"}};}};
+ const ai=new Interpretations(f.env,()=>now),authorize=async()=>({private:false});
+ await ai.tick(authorize);assert.equal((await ai.read(1,f.w,id,authorize)).state,"queued");
+ now+=301;await ai.tick(authorize);assert.equal((await ai.read(1,f.w,id,authorize)).state,"failed");
+ now+=301;await ai.tick(authorize);assert.equal(calls,2);
+ assert.equal(f.db.prepare("SELECT status FROM jobs WHERE id=?").get(id).status,"succeeded");
+});
+test("AI daily cap and changed visibility prevent inference",async()=>{
+ const {Interpretations}=await import("./interpretation.mjs"),f=fixture(),{id}=await evidenceFixture(f,false);
+ f.db.prepare("UPDATE repositories SET private=0").run();f.env.GI_ENABLE_AI="1";
+ f.env.AI={run:async()=>{throw Error("must not call model");}};
+ const ai=new Interpretations(f.env,()=>1000);
+ await ai.tick(async()=>({private:true}));
+ assert.equal((await ai.read(1,f.w,id,async()=>({private:true}))).error_code,"private_consent_required");
+ const authorize=async()=>({private:false});
+ await ai.request(1,f.w,id,{consent:true,regenerate:false},authorize);
+ f.db.prepare("INSERT INTO ai_budget VALUES(0,20)").run();
+ await ai.tick(authorize);assert.equal((await ai.read(1,f.w,id,authorize)).error_code,"daily_ai_limit");
+});
