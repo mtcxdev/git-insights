@@ -4,6 +4,7 @@ import {Jobs,JobError,randomId,sha256,nowSeconds} from "./jobs.mjs";
 import {exportReport} from "./report-export.mjs";
 import {Schedules} from "./schedules.mjs";
 import {AnalysisRuns} from "./analysis-runs.mjs";
+import {Interpretations} from "./interpretation.mjs";
 const enc=new TextEncoder();
 const ID="[a-f0-9]{32}";
 // Optional deployment-specific gate for an operator-only hosted pilot.
@@ -75,7 +76,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
      if(data.revision!==null&&data.revision!==undefined&&!/^[a-f0-9]{40}$/.test(data.revision))throw new JobError(400,"invalid_revision");
      return json({...common,revision:data.revision??await github.revision(session.token,repo)});
     }
-    await github.authorize(session.token,actor,iid,rid);return json(common);
+    const verified=await github.authorize(session.token,actor,iid,rid);return json({...common,private:verified.private});
    }
    if(url.origin!==env.PUBLIC_ORIGIN)throw new JobError(404,"not_found");
    if(path==="/health"&&method==="GET")return json({status:"ok"});
@@ -186,13 +187,25 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     const data=await body(request),rid=requirePositive(data.repository_id),repo=await jobs.repository(actor,w,rid,true),verified=await authorize(actor,repo.installation_id,rid);
     const revision=data.revision??await github.revision(token,verified);return json({id:await jobs.submit(actor,w,rid,revision,data.options??{},authorize)},202);
    }
+   match=rest.match(new RegExp("^jobs/("+ID+")/interpretation$"));
+   if(match){
+    if(env.GI_ENABLE_AI!=="1")throw new JobError(404,"not_found");
+    const ai=new Interpretations(env);
+    if(method==="GET")return json(await ai.read(actor,w,match[1],authorize));
+    if(method==="POST")return json(await ai.request(actor,w,match[1],await body(request),authorize),202);
+   }
    match=rest.match(new RegExp("^jobs/("+ID+")(?:/(report|export|cancel))?$"));
    if(match){
     const [,id,action]=match;
     if(method==="GET"&&(action==="report"||action==="export")){
      const raw=await jobs.report(actor,w,id,authorize);
      if(action==="report")return new Response(raw,{headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-     const fmt=url.searchParams.get("format")??"json",output=exportReport(JSON.parse(new TextDecoder().decode(raw)),fmt);
+     const fmt=url.searchParams.get("format")??"json",report=JSON.parse(new TextDecoder().decode(raw));
+     if(env.GI_ENABLE_AI==="1"&&report.schema_version===2&&fmt!=="json"){
+      const interpretation=await new Interpretations(env).read(actor,w,id,authorize);
+      if(interpretation.state==="ready")report.interpretation=interpretation;
+     }
+     const output=exportReport(report,fmt);
      return new Response(output.text,{headers:{"Content-Type":output.mime,"Content-Disposition":'attachment; filename="git-insights.'+output.ext+'"',"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"}});
     }
     if(method==="GET"&&!action||method==="POST"&&action==="cancel"){

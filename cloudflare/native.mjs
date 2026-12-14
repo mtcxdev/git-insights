@@ -2,6 +2,7 @@
 // AUTH is a private service binding implementing current actor access + scoped token issuance.
 import {Jobs,JobError} from "./jobs.mjs";
 import {AnalysisRuns} from "./analysis-runs.mjs";
+import {Interpretations} from "./interpretation.mjs";
 const encoder=new TextEncoder();
 function authorized(request,secret){
   if(typeof secret!=="string"||secret.length<32)return false;
@@ -96,6 +97,7 @@ export default {
     await jobs.recover();
     await new AnalysisRuns(env).tick((...args)=>resolveSnapshot(env,...args),3);
     await jobs.garbageCollect();
+    await new Interpretations(env).tick((...args)=>broker(env,...args));
     const counts=(await env.DB.prepare("SELECT status,count(*) AS n FROM jobs GROUP BY status").all()).results;
     const oldest=await env.DB.prepare("SELECT min(created_at) AS t FROM jobs WHERE status='queued'").first();
     const reports=await env.DB.prepare("SELECT count(*) AS n FROM reports").first();

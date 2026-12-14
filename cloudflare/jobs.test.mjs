@@ -8,7 +8,7 @@ import worker from "./native.mjs";
 function fixture(){
   const db=new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys=ON");
-  for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql","0007_analysis_runs.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
+  for(const name of ["0001_initial.sql","0002_dispatch.sql","0003_refresh.sql","0004_capacity.sql","0005_api_budget.sql","0006_hosted_limits.sql","0007_analysis_runs.sql","0008_interpretations.sql"])db.exec(readFileSync(new URL("./migrations/"+name,import.meta.url),"utf8"));
   const w="a".repeat(32),other="b".repeat(32),sha="c".repeat(40);
   db.exec("INSERT INTO users VALUES(1,'owner'),(2,'other'); INSERT INTO workspaces VALUES('"+w+"','Team',0),('"+other+"','Other',0); INSERT INTO members VALUES('"+w+"',1,'owner'),('"+other+"',2,'owner'); INSERT INTO repositories VALUES('"+w+"',8,7,'owner/repo',1);");
   function bind(sql,args=[]){

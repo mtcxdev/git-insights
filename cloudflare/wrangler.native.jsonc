@@ -41,6 +41,7 @@
       "service": "git-insights-native-auth"
     }
   ],
+  "ai": {"binding": "AI"},
   "triggers": {
     "crons": [
       "*/5 * * * *"
