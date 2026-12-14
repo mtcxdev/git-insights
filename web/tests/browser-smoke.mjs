@@ -33,7 +33,7 @@ try{
    await page.getByRole("button",{name:"Toggle navigation"}).click();
   }
   await page.getByLabel("Workspace",{exact:true}).selectOption(other);
-  if(mobile)await page.getByRole("button",{name:"Close navigation"}).click();
+  if(mobile){await page.keyboard.press("Escape");assert.equal(await page.getByRole("button",{name:"Toggle navigation"}).getAttribute("aria-expanded"),"false");}
   await page.getByText("No repositories found",{exact:true}).waitFor();
   assert.equal(await page.locator(".repo-row").filter({hasText:"fixture/private"}).count(),0);
   await page.getByRole("button",{name:"Use dark theme"}).click();

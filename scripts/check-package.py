@@ -1,13 +1,37 @@
 """Check release package identity, metadata and wheel repeatability."""
 from pathlib import Path
 import hashlib
+import gzip
+import os
+import io
 import sys
 import zipfile
 import tarfile
 from email.parser import BytesParser
 
+def normalize_sdist(path):
+    # Set deterministic archive metadata while preserving file bytes and executable bits.
+    # setuptools includes variable tar/gzip timestamps even with SOURCE_DATE_EPOCH.
+    epoch=int(os.environ["SOURCE_DATE_EPOCH"])
+    out=io.BytesIO()
+    with tarfile.open(path,"r:gz") as source:
+        with gzip.GzipFile(filename="",mode="wb",fileobj=out,mtime=epoch) as compressed:
+            with tarfile.open(fileobj=compressed,mode="w",format=tarfile.PAX_FORMAT) as target:
+                for member in sorted(source.getmembers(),key=lambda m:m.name):
+                    if not (member.isdir() or member.isfile()):
+                        raise ValueError("Unexpected sdist entry type.")
+                    member.uid=member.gid=0
+                    member.uname=member.gname=""
+                    member.mtime=epoch
+                    member.pax_headers={}
+                    member.mode=0o755 if member.isdir() or member.mode&0o111 else 0o644
+                    target.addfile(member,source.extractfile(member) if member.isfile() else None)
+    path.write_bytes(out.getvalue())
+
 def main():
     left,right=map(Path,sys.argv[1:3])
+    for directory in (left,right):
+        normalize_sdist(next(directory.glob('*.tar.gz')))
     files=sorted(left.iterdir())
     assert len(files)==2
     for file in files:
