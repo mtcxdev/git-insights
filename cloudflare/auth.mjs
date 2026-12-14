@@ -14,7 +14,7 @@ export class Vault{
  async open(value,context){const [iv,data]=value.split(".");return JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv),additionalData:enc.encode(context)},await this.key(),unb64(data))));}
 }
 export class Github{
- constructor(env,transport=fetch,clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);this.remaining=40;this.installationCache=new Map();this.repositoryCache=new Map();if(!positive(this.id))throw new JobError(503,"github_not_configured");}
+ constructor(env,transport=(...args)=>globalThis.fetch(...args),clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);this.remaining=40;this.installationCache=new Map();this.repositoryCache=new Map();if(!positive(this.id))throw new JobError(503,"github_not_configured");}
  // Workers with older compatibility dates reject redirect:"error" before sending.
  // Manual mode plus the non-2xx checks below refuses redirects without forwarding credentials.
  async request(path,token,payload){
@@ -27,7 +27,7 @@ export class Github{
  async exchange(code,verifier){return this.exchangeToken({code,code_verifier:verifier,redirect_uri:this.env.PUBLIC_ORIGIN+"/auth/callback"});}
  async refresh(refresh_token){return this.exchangeToken({grant_type:"refresh_token",refresh_token});}
  async exchangeToken(params){
-  const response=await this.fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"manual",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,client_secret:this.env.GITHUB_CLIENT_SECRET,...params}),signal:AbortSignal.timeout(15000)});
+  const response=await this.fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"manual",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,client_secret:this.env.GITHUB_CLIENT_SECRET,...params}).toString(),signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new JobError(403,"login_failed");
   const data=await response.json();
   if(data.error||!validToken(data.access_token)||!positive(data.expires_in))throw new JobError(403,"login_failed");

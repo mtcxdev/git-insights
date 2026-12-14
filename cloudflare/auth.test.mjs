@@ -98,3 +98,28 @@ test("GitHub fetch refuses redirects with Workers-compatible manual mode",async(
  await assert.rejects(gh.identity("fixture-token"),e=>e instanceof JobError&&e.code==="github_unavailable");
  assert.equal(calls,2);
 });
+
+
+test("default GitHub transport preserves the Worker global fetch receiver",async()=>{
+ const original=globalThis.fetch;
+ try{
+  let calls=0;
+  globalThis.fetch=async function(url,options){
+   if(this!==globalThis)throw new TypeError("Illegal invocation: function called with incorrect this reference");
+   calls++;
+   assert.equal(options.redirect,"manual");
+   if(url==="https://github.com/login/oauth/access_token"){
+    assert.equal(typeof options.body,"string");
+    assert.equal(new URLSearchParams(options.body).get("code"),"fixture-code");
+    return Response.json({access_token:"fixture-token",expires_in:3600});
+   }
+   assert.equal(url,"https://api.github.com/user");
+   return Response.json({id:1,login:"fixture"});
+  };
+  const gh=new Github({GITHUB_APP_ID:"7",GITHUB_CLIENT_ID:"fixture",GITHUB_CLIENT_SECRET:"fixture-secret",PUBLIC_ORIGIN:"https://example.test"});
+  const tokens=await gh.exchange("fixture-code","fixture-verifier");
+  assert.equal(tokens.access_token,"fixture-token");
+  assert.deepEqual(await gh.identity(tokens.access_token),{id:1,login:"fixture"});
+  assert.equal(calls,2);
+ }finally{globalThis.fetch=original;}
+});

@@ -180,7 +180,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     }
    }
    throw new JobError(404,"not_found");
-  }catch(error){if(oauthStage)console.warn(JSON.stringify({event:"oauth_callback_failed",stage:oauthStage,kind:error instanceof JobError?error.code: ["TypeError","OperationError","AbortError","TimeoutError","DataError"].includes(error?.name)?error.name:"unexpected"}));return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
+  }catch(error){if(oauthStage)console.warn(JSON.stringify({event:"oauth_callback_failed",stage:oauthStage,kind:error instanceof JobError?error.code: error?.name==="TypeError"&&/illegal invocation|incorrect this reference/i.test(String(error.message))?"invalid_fetch_receiver": ["TypeError","OperationError","AbortError","TimeoutError","DataError"].includes(error?.name)?error.name:"unexpected"}));return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
  },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await env.DB.prepare("DELETE FROM api_budget WHERE bucket<?").bind(Math.floor(nowSeconds()/60)-60).run();await new Schedules(env).tick(sessions,githubFactory(env));}};
 }
 export default application();
