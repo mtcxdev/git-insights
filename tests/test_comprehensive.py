@@ -11,6 +11,7 @@ class ComprehensiveTests(unittest.TestCase):
     def fixture(self):
         repo = Mock(head=SHA, shallow=False)
         repo.resolve.return_value = SHA
+        repo.run.return_value = b""
         repo.commits.return_value = [Commit(SHA, "Alice", "private@example.test", "2026-01-01T00:00:00+00:00")]
         repo.tree_stats.return_value = {"tracked_files": 1, "symlinks": 0, "submodules": 0}
         repo.iter_changes.side_effect = lambda shas: iter([(SHA, [Change("src/main.py", 5, 1)])])

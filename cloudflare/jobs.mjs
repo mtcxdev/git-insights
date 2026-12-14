@@ -37,15 +37,17 @@ export function normalizeOptions(value,revision){
   if(encoder.encode(raw).length>16384)throw new JobError(400,"invalid_options");
   return raw;
 }
-const EVIDENCE_SECTIONS=["overview","contributors","activity","churn","hotspots","health","engineering"];
+const CORE_SECTIONS=["overview","contributors","activity","churn","hotspots","health","engineering"];
+const STATIC_SECTIONS=["architecture","technology","dependencies","documentation","testing","infrastructure","code_quality","security"];
 const object=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
 export function validComprehensive(report,revision,repository){
   if(!object(report)||report.schema_version!==2||report.command!=="comprehensive"||report.scope?.resolved_revision!==revision||typeof report.shallow!=="boolean"||report.context?.github_metadata?.repository_id!==repository)return false;
   const sections=report.result?.sections,coverage=report.result?.coverage;
-  if(!object(sections)||Object.keys(sections).length!==EVIDENCE_SECTIONS.length||!object(coverage)||coverage.scope!=="reachable_history_at_revision"||!["complete","partial"].includes(coverage.status))return false;
-  for(const name of EVIDENCE_SECTIONS){
+  if(!object(sections)||![CORE_SECTIONS.length,CORE_SECTIONS.length+STATIC_SECTIONS.length].includes(Object.keys(sections).length)||!object(coverage)||coverage.scope!=="reachable_history_at_revision"||!["complete","partial"].includes(coverage.status))return false;
+  const names=Object.keys(sections).length===CORE_SECTIONS.length?CORE_SECTIONS:[...CORE_SECTIONS,...STATIC_SECTIONS];
+  for(const name of names){
     const s=sections[name];
-    if(!object(s)||s.evidence_id!=="git-insights:"+name||s.source!==(name==="engineering"?"github_api":"git")||!["complete","partial","unavailable","not_applicable"].includes(s.status)||typeof s.observed_at!=="string"||!Object.hasOwn(s,"metrics"))return false;
+    if(!object(s)||s.evidence_id!=="git-insights:"+name||s.source!==(name==="engineering"?"github_api":STATIC_SECTIONS.includes(name)?"git_tree":"git")||!["complete","partial","unavailable","not_applicable"].includes(s.status)||typeof s.observed_at!=="string"||!Object.hasOwn(s,"metrics"))return false;
     if(["complete","partial"].includes(s.status)&&!object(s.metrics))return false;
     if(["contributors","activity","churn","hotspots"].includes(name)&&object(s.metrics)){
       const {rows,total_rows,returned_rows}=s.metrics;

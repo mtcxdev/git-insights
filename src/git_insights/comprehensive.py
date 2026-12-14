@@ -3,9 +3,11 @@ from datetime import datetime, timezone
 
 from . import analytics, advanced
 from .repository import GitError
+from .static_inspection import collect_static, STATIC_SECTIONS
 
 COMMAND = "comprehensive"
-SECTIONS = ("overview", "contributors", "activity", "churn", "hotspots", "health", "engineering")
+CORE_SECTIONS = ("overview", "contributors", "activity", "churn", "hotspots", "health", "engineering")
+SECTIONS = CORE_SECTIONS + STATIC_SECTIONS
 ENGINEERING = ("pull_requests", "issues", "workflows")
 ROW_LIMIT = 100
 TEXT_LIMIT = 512
@@ -77,10 +79,12 @@ def collect(repo, snapshot, options, engineering_data=None):
             None if available == 3 else "some_github_data_unavailable" if available else "github_data_unavailable",
             "complete" if available == 3 else "partial" if available else "unavailable",
             "github_api")
+    for name, (status, reason, metrics) in collect_static(repo, snapshot).items():
+        section(name, metrics, reason, status, "git_tree")
     return {"sections": {name: sections[name] for name in SECTIONS},
             "coverage": {"status": "complete" if all(s["status"] == "complete" for s in sections.values()) else "partial",
                          "scope": "reachable_history_at_revision", "row_limit": limit,
-                         "not_collected": ["source_code", "dependencies", "security", "test_execution", "branch_and_release_inventory"]}}
+                         "not_collected": ["resolved_dependency_graph", "dependency_advisories", "full_security_audit", "test_execution", "branch_and_release_inventory", "readme_content_interpretation"]}}
 
 
 def valid_comprehensive(report, revision, repository_id=None):
@@ -96,7 +100,7 @@ def valid_comprehensive(report, revision, repository_id=None):
     if not isinstance(result, dict):
         return False
     sections, coverage = result.get("sections"), result.get("coverage")
-    if not isinstance(sections, dict) or set(sections) != set(SECTIONS) or not isinstance(coverage, dict):
+    if not isinstance(sections, dict) or set(sections) not in (set(CORE_SECTIONS), set(SECTIONS)) or not isinstance(coverage, dict):
         return False
     if coverage.get("scope") != "reachable_history_at_revision" or coverage.get("status") not in ("complete", "partial"):
         return False
@@ -104,7 +108,7 @@ def valid_comprehensive(report, revision, repository_id=None):
         if not isinstance(section, dict) or section.get("evidence_id") != "git-insights:" + name:
             return False
         status = section.get("status")
-        if status not in STATUSES or section.get("source") != ("github_api" if name == "engineering" else "git"):
+        if status not in STATUSES or section.get("source") != ("github_api" if name == "engineering" else "git_tree" if name in STATIC_SECTIONS else "git"):
             return False
         if not isinstance(section.get("observed_at"), str) or "metrics" not in section:
             return False
