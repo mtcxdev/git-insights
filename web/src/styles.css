@@ -69,3 +69,9 @@ th,td{padding:12px 16px}
  .manage-form,.report-toolbar,.list-toolbar{padding:12px}
  .manage-form input,.report-search,select{font-size:16px}
 }
+
+.repository-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end}
+.repository-connect{width:100%;display:grid;gap:8px;min-width:0}
+.repository-actions .secondary-button{background:var(--soft);color:var(--text);border-color:var(--line)}
+.repository-actions .secondary-button:hover:not(:disabled){background:var(--hover);color:var(--text);border-color:var(--accent)}
+@media(max-width:760px){.panel-head:has(.repository-actions){flex-wrap:wrap}.repository-actions{justify-content:flex-start}}

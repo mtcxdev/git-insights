@@ -16,3 +16,9 @@ export function filterRepositories(rows: Repository[], query: string): Repositor
   return rows.filter(r=>r.full_name.toLowerCase().includes(needle));
 }
 export function canManage(role: string | undefined): boolean { return role==="owner" || role==="member"; }
+
+// Self-hosted instances can specify their own app; never send them to the hosted app by default.
+export function githubInstallUrl(origin:string,configuredSlug?:string):string|null {
+ const slug=configuredSlug?.trim() || (origin==="https://git-insights.pages.dev"?"git-insights-mtcx":"");
+ return /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)? "https://github.com/apps/"+slug+"/installations/new":null;
+}
