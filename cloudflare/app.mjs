@@ -107,7 +107,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
    if(method==="GET"&&path==="/auth/callback"){
     oauthStage="consume_state";
     const verifier=await sessions.consume(url.searchParams.get("state")??"",cookie(request,"__Host-gi_oauth"));
-    const code=url.searchParams.get("code");if(!code)throw new JobError(403,"login_failed");
+    const code=url.searchParams.get("code");if(!code||code.length>1024||!/^[!-~]+$/.test(code))throw new JobError(403,"login_failed");
     oauthStage="exchange_token";
     const tokens=await github.exchange(code,verifier);
     oauthStage="verify_identity";
@@ -201,6 +201,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
      const raw=await jobs.report(actor,w,id,authorize);
      if(action==="report")return new Response(raw,{headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
      const fmt=url.searchParams.get("format")??"json",report=JSON.parse(new TextDecoder().decode(raw));
+     delete report.interpretation;
      if(env.GI_ENABLE_AI==="1"&&report.schema_version===2&&fmt!=="json"){
       const interpretation=await new Interpretations(env).read(actor,w,id,authorize);
       if(interpretation.state==="ready")report.interpretation=interpretation;

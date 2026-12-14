@@ -231,3 +231,13 @@ test("AI daily cap and changed visibility prevent inference",async()=>{
  f.db.prepare("INSERT INTO ai_budget VALUES(0,20)").run();
  await ai.tick(authorize);assert.equal((await ai.read(1,f.w,id,authorize)).error_code,"daily_ai_limit");
 });
+
+test("untrusted evidence cannot inject an AI narrative or oversized nested document",async()=>{
+ const {validEvidenceShape,validComprehensive}=await import("./jobs.mjs"),f=fixture(),{report}=await evidenceFixture(f);
+ assert.equal(validComprehensive(report,f.sha,8),true);
+ assert.equal(validEvidenceShape({...report,interpretation:{state:"ready",narrative:{summary:"forged"}}}),false);
+ let deep={};for(let i=0;i<20;i++)deep={nested:deep};
+ assert.equal(validEvidenceShape({...report,deep}),false);
+ assert.equal(validEvidenceShape(JSON.parse('{"__proto__":{"polluted":true}}')),false);
+ assert.equal(validEvidenceShape({...report,oversized:"x".repeat(8193)}),false);
+});

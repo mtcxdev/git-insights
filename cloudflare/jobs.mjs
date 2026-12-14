@@ -40,8 +40,24 @@ export function normalizeOptions(value,revision){
 const CORE_SECTIONS=["overview","contributors","activity","churn","hotspots","health","engineering"];
 const STATIC_SECTIONS=["architecture","technology","dependencies","documentation","testing","infrastructure","code_quality","security"];
 const object=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
+// Scanner evidence must never contain a trusted AI narrative.
+export function validEvidenceShape(report){
+ if(!object(report)||Object.hasOwn(report,"interpretation"))return false;
+ const stack=[[report,0]];let nodes=0;
+ while(stack.length){
+  const [v,depth]=stack.pop();if(++nodes>80000||depth>12)return false;
+  if(v===null||typeof v==="boolean")continue;
+  if(typeof v==="number"){if(!Number.isFinite(v))return false;continue;}
+  if(typeof v==="string"){if(v.length>8192)return false;continue;}
+  if(Array.isArray(v)){if(v.length>5000)return false;for(const x of v)stack.push([x,depth+1]);continue;}
+  if(!object(v))return false;
+  const entries=Object.entries(v);if(entries.length>128)return false;
+  for(const [k,x] of entries){if(k.length>256||["__proto__","constructor","prototype"].includes(k))return false;stack.push([x,depth+1]);}
+ }
+ return true;
+}
 export function validComprehensive(report,revision,repository){
-  if(!object(report)||report.schema_version!==2||report.command!=="comprehensive"||report.scope?.resolved_revision!==revision||typeof report.shallow!=="boolean"||report.context?.github_metadata?.repository_id!==repository)return false;
+  if(!validEvidenceShape(report)||report.schema_version!==2||report.command!=="comprehensive"||report.scope?.resolved_revision!==revision||typeof report.shallow!=="boolean"||report.context?.github_metadata?.repository_id!==repository)return false;
   const sections=report.result?.sections,coverage=report.result?.coverage;
   if(!object(sections)||![CORE_SECTIONS.length,CORE_SECTIONS.length+STATIC_SECTIONS.length].includes(Object.keys(sections).length)||!object(coverage)||coverage.scope!=="reachable_history_at_revision"||!["complete","partial"].includes(coverage.status))return false;
   const names=Object.keys(sections).length===CORE_SECTIONS.length?CORE_SECTIONS:[...CORE_SECTIONS,...STATIC_SECTIONS];

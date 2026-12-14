@@ -107,7 +107,12 @@ export class Sessions{
  stmt(sql,...args){return this.db.prepare(sql).bind(...args);}
  async begin(){
   const state=random(),browser=random(),verifier=random(),hash=await sha256(state),browserHash=await sha256(browser);
-  await this.stmt("INSERT INTO oauth_attempts VALUES(?,?,?,?)",hash,browserHash,await this.vault.seal({verifier},"oauth:"+hash+":"+browserHash),this.clock()+600).run();
+  const now=this.clock(),cipher=await this.vault.seal({verifier},"oauth:"+hash+":"+browserHash);
+  const result=await this.db.batch([
+   this.stmt("DELETE FROM oauth_attempts WHERE expires_at<=?",now),
+   this.stmt("INSERT INTO oauth_attempts SELECT ?,?,?,? WHERE (SELECT count(*) FROM oauth_attempts)<256",hash,browserHash,cipher,now+600)
+  ]);
+  if(!result[1].meta.changes)throw new JobError(429,"login_capacity");
   const challenge=b64(await crypto.subtle.digest("SHA-256",enc.encode(verifier)));
   const url="https://github.com/login/oauth/authorize?"+new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,redirect_uri:this.env.PUBLIC_ORIGIN+"/auth/callback",state,code_challenge:challenge,code_challenge_method:"S256",scope:"offline_access"});
   return {url,browser};

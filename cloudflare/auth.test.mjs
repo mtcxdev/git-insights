@@ -146,3 +146,13 @@ test("AI interpretation export is labeled and evidence remains separate",async()
  const report={schema_version:2,command:"comprehensive",scope:{resolved_revision:"a".repeat(40)},result:{sections:{overview:{metrics:{commits:1,contributors:1},status:"complete"}},coverage:{status:"partial"}},interpretation:{state:"ready",model:"@cf/openai/gpt-oss-120b",narrative:{summary:"Illustrative interpretation.",findings:[{title:"Finding",severity:"info",detail:"Review the evidence.",evidence:["git-insights:overview"]}],recommendations:[],limitations:[]}}};
  const md=exportReport(report,"markdown").text;assert.ok(md.includes("## AI interpretation"));assert.ok(md.includes("Illustrative interpretation."));assert.ok(md.includes("## Overview"));assert.ok(md.includes("verify against the evidence"));
 });
+
+test("OAuth attempts are bounded and expired rows are removed before admission",async()=>{
+ const f=fixture(),now=Math.floor(Date.now()/1000);
+ const insert=f.db.prepare("INSERT INTO oauth_attempts VALUES(?,?,?,?)");
+ for(let i=0;i<256;i++)insert.run(String(i),"browser","cipher",now+600);
+ await assert.rejects(f.sessions.begin(),e=>e.code==="login_capacity");
+ f.db.prepare("UPDATE oauth_attempts SET expires_at=? WHERE state_hash='0'").run(now-1);
+ await f.sessions.begin();
+ assert.equal(f.db.prepare("SELECT count(*) n FROM oauth_attempts").get().n,256);
+});

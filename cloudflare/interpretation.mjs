@@ -46,7 +46,7 @@ const schema={type:"object",additionalProperties:false,required:["summary","find
  recommendations:{type:"array",maxItems:6,items:{type:"object",additionalProperties:false,required:["action","rationale","priority","evidence"],properties:{action:{type:"string",maxLength:160},rationale:{type:"string",maxLength:500},priority:{type:"string",enum:["low","medium","high"]},evidence:{type:"array",minItems:1,maxItems:4,items:{type:"string"}}}}},
  limitations:{type:"array",maxItems:6,items:{type:"string",maxLength:300}}
 }};
-const plain=(v,n)=>typeof v==="string"&&v.trim().length>0&&v.length<=n&&!/[\x00-\x1f\x7f<>]/.test(v);
+const plain=(v,n)=>typeof v==="string"&&v.trim().length>0&&v.length<=n&&!/[\x00-\x1f\x7f<>]/.test(v)&&!/(?:https?:\/\/|www\.|mailto:)/i.test(v);
 const exact=(v,keys)=>object(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 export function validateNarrative(value,packet){
  const allowed=new Set(Object.keys(packet.sections));
@@ -133,10 +133,12 @@ export class Interpretations{
    const finalScope=await this.scope(item.actor,row.workspace_id,item.job_id,authorize,true);
    if(finalScope.private&&!item.private_consent){await this.finish(item,"failed","private_consent_required");return;}
    await this.finish(item,"ready",null,narrative);
+   console.log(JSON.stringify({event:"interpretation_completed",model:MODEL}));
   }catch(e){
    const terminal=e instanceof JobError&&[401,403,404,409].includes(e.status);
    const retry=!terminal&&item.attempts<MAX_ATTEMPTS;
    await this.finish(item,retry?"queued":"failed",terminal?"authorization_or_evidence_changed":"interpretation_unavailable",null,retry?300:0);
+   console.warn(JSON.stringify({event:"interpretation_failed",kind:terminal?"authorization_or_evidence_changed":"provider_or_validation",retry}));
   }
  }
 }
