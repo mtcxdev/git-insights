@@ -6,7 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from git_insights.render_runner import HealthHandler, HealthServer, RENDER_LIMITS, MIB, POLL_SECONDS
-from git_insights.runner_service import run
+from git_insights.runner_service import run, runner_event
 
 
 class RenderRunnerTests(unittest.TestCase):
@@ -45,3 +45,13 @@ class RenderRunnerTests(unittest.TestCase):
         client.request.side_effect = claim
         run(client, scratch=Path("."), limits=RENDER_LIMITS, poll_seconds=30, stop=stop)
         client.request.assert_called_once_with("claim", {}, timeout=15)
+
+    def test_poll_errors_do_not_expose_credentials(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        output = StringIO()
+        with redirect_stdout(output):
+            runner_event("claim_failed", HTTPError("https://example.test/private", 403, "fixture secret", {}, None))
+        self.assertIn('"status": 403', output.getvalue())
+        self.assertNotIn("fixture secret", output.getvalue())
+        self.assertNotIn("example.test", output.getvalue())

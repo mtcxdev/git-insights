@@ -9,6 +9,7 @@ from threading import Event
 from datetime import date
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 
 from .github import NoRedirect
@@ -21,7 +22,7 @@ class RunnerClient:
     def __init__(self, secret, origin=None, access_id=None, access_secret=None):
         if not isinstance(secret,str) or not re.fullmatch(r"[!-~]{32,512}",secret):
             raise ValueError("Invalid runner credential.")
-        self.headers={"Authorization":"Bearer "+secret,"Content-Type":"application/json"}
+        self.headers={"Authorization":"Bearer "+secret,"Content-Type":"application/json","Accept":"application/json","User-Agent":"git-insights-runner/0.1"}
         self.native=bool(origin)
         if self.native:
             parts=urlsplit(origin)
@@ -55,16 +56,37 @@ class RunnerClient:
         return json.loads(raw)
 
 
+def runner_event(event, error=None):
+    # Deliberately exclude exception messages, URLs, headers, payloads and tokens.
+    record = {"event": event}
+    if error is not None:
+        if isinstance(error, HTTPError):
+            record["kind"] = "http"
+            record["status"] = error.code
+        elif isinstance(error, URLError):
+            record["kind"] = "network"
+            record["reason"] = type(error.reason).__name__
+        else:
+            record["kind"] = type(error).__name__
+    print(json.dumps(record), flush=True)
+
+
 def run(client, *, scratch: Path, limits: ScanLimits, poll_seconds: int = 5, stop: Event | None = None):
     """Run a single-slot poller with bounded idle and failure backoff."""
     request=client.request
     stop=stop if stop is not None else Event()
+    last_poll_ok = None
+    runner_event("runner_started")
     while not stop.is_set():
         try:
             item=request("claim",{},timeout=15)["job"]
+            if last_poll_ok is not True:
+                runner_event("queue_connected")
+            last_poll_ok = True
             if not item:
                 stop.wait(poll_seconds)
                 continue
+            runner_event("scan_claimed")
             job=item["id"]
             lease=item["lease"]
             path="jobs/"+job+"/"
@@ -92,15 +114,19 @@ def run(client, *, scratch: Path, limits: ScanLimits, poll_seconds: int = 5, sto
                             item["revision"],ReportOptions(**opts),limits=limits,cancelled=cancellation,scratch=scratch)
                 if not cancellation():
                     request(path+"finish",{"lease":lease,"report":report})
-            except Exception:
+                    runner_event("scan_published")
+            except Exception as error:
+                runner_event("scan_failed", error)
                 # Do not print repository data, exceptions or credentials.
                 try:
                     request(path+"finish",{"lease":lease,"error":"scan_failed"})
-                except Exception:
-                    pass
+                except Exception as error:
+                    runner_event("finish_failed", error)
             finally:
                 item=None
-        except Exception:
+        except Exception as error:
+            runner_event("claim_failed", error)
+            last_poll_ok = False
             stop.wait(max(10,poll_seconds))
 
 
