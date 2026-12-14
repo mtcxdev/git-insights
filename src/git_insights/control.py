@@ -19,6 +19,7 @@ from typing import Callable
 
 from .github_app import AuthorizedRepository, Identity, positive_id
 from .reports import ReportOptions, LOCAL_ONLY
+from .comprehensive import valid_comprehensive
 
 
 class ControlError(Exception):
@@ -448,7 +449,10 @@ class ControlPlane:
             row = self._lease(db,job,lease)
             if report is not None:
                 opts = decode_options(row["options"])
-                if (report.get("schema_version") != 1 or report.get("command") != opts.command
+                if opts.command == "comprehensive":
+                    if not valid_comprehensive(report, row["revision"], row["repository_id"]):
+                        raise ControlError("Unexpected comprehensive scan evidence.")
+                elif (report.get("schema_version") != 1 or report.get("command") != opts.command
                         or not isinstance(report.get("scope"),dict)
                         or report["scope"].get("resolved_revision") != row["revision"]):
                     raise ControlError("Unexpected scan report.")

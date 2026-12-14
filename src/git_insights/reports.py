@@ -6,10 +6,10 @@ from datetime import date
 from pathlib import PurePosixPath
 from typing import Literal
 
-from . import analytics, advanced
+from . import analytics, advanced, comprehensive
 from .repository import Repository
 
-COMMANDS = ("overview", "contributors", "activity", "churn", "refs", "hotspots", "health", "branches", "releases", "compare", "engineering")
+COMMANDS = ("overview", "contributors", "activity", "churn", "refs", "hotspots", "health", "branches", "releases", "compare", "engineering", "comprehensive")
 LOCAL_ONLY = frozenset(("refs", "branches", "releases", "compare"))
 
 
@@ -59,8 +59,8 @@ class ReportOptions:
             raise ValueError("This command does not accept history filters.")
         if self.command in ("refs","releases") and self.revision is not None:
             raise ValueError("This command does not accept a revision.")
-        if self.command == "engineering" and any((self.all_refs,self.author,self.paths)):
-            raise ValueError("Engineering metrics accept date filters only.")
+        if self.command in ("engineering", "comprehensive") and any((self.all_refs,self.author,self.paths)):
+            raise ValueError("Engineering and comprehensive metrics accept date filters only.")
         object.__setattr__(self, "paths", tuple(dict.fromkeys(normalize_path(p) for p in self.paths)))
 
 
@@ -69,7 +69,9 @@ def build_report(repo: Repository, options: ReportOptions, *, remote_metadata: d
     from dataclasses import asdict
 
     snapshot = repo.resolve(options.revision) if options.revision is not None else repo.head
-    if options.command == "refs":
+    if options.command == "comprehensive":
+        result = comprehensive.collect(repo, snapshot, options, engineering_data)
+    elif options.command == "refs":
         result = [asdict(ref) for ref in repo.refs()]
     elif options.command == "branches":
         result = advanced.branches(repo, options.base or snapshot, stale_days=options.stale_days)
@@ -119,12 +121,12 @@ def build_report(repo: Repository, options: ReportOptions, *, remote_metadata: d
             "local_branches": sum(r.name.startswith("refs/heads/") for r in refs),
             "remote_tracking_branches": sum(r.name.startswith("refs/remotes/") and not r.symbolic_target for r in refs),
             "tags": sum(r.name.startswith("refs/tags/") for r in refs)}
-    return {"context": context, "schema_version": 1, "command": options.command, "shallow": repo.shallow,
+    return {"context": context, "schema_version": 2 if options.command == "comprehensive" else 1, "command": options.command, "shallow": repo.shallow,
             "head": repo.head, "scope": {"revision": options.revision,
             "resolved_revision": None if options.all_refs or options.command in ("refs", "releases") else snapshot,
             "all_refs": options.all_refs, "since": options.since.isoformat() if options.since else None,
             "until": options.until.isoformat() if options.until else None,
             "author": options.author, "paths": list(options.paths),
-            "group": options.group if options.command == "activity" else None,
+            "group": options.group if options.command in ("activity", "comprehensive") else None,
             "limit": options.limit, "base": options.base,
             "stale_days": options.stale_days if options.command == "branches" else None}, "result": result}

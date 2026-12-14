@@ -43,7 +43,7 @@ export class Schedules{
   const now=this.clock(),id=randomId();
   // Use one atomic batch. An expired/disabled schedule or removed member cannot insert work.
   const guard="s.id=? AND s.enabled=1 AND s.claim_hash=? AND s.claim_until>? AND r.installation_id=? AND m.role IN ('owner','member')";
-  const states=opts.command==="engineering"?"('queued','running')":"('queued','running','succeeded')";
+  const states=["engineering","comprehensive"].includes(opts.command)?"('queued','running')":"('queued','running','succeeded')";
   const exists="NOT EXISTS(SELECT 1 FROM jobs j WHERE j.workspace_id=s.workspace_id AND j.repository_id=s.repository_id AND j.requested_by=s.actor AND j.revision=? AND j.options=? AND j.status IN "+states+")";
   const result=await this.db.batch([
    this.stmt("INSERT OR IGNORE INTO jobs(id,workspace_id,repository_id,requested_by,revision,options,status,created_at,updated_at) SELECT ?,s.workspace_id,s.repository_id,s.actor,?,?,'queued',?,? FROM schedules s JOIN repositories r ON r.workspace_id=s.workspace_id AND r.repository_id=s.repository_id JOIN members m ON m.workspace_id=s.workspace_id AND m.user_id=s.actor WHERE "+guard+" AND "+exists,id,revision,raw,now,now,item.id,item.leaseHash,now,item.installation_id,revision,raw),

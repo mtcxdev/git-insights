@@ -114,7 +114,7 @@ class Scheduler:
             raw = _options(opts,revision)
             # Reuse complete immutable Git-history reports, never mutable GitHub engineering data.
             # A failed/cancelled previous scan must not prevent a fresh attempt.
-            states = ("queued","running") if opts.command=="engineering" else ("queued","running","succeeded")
+            states = ("queued","running") if opts.command in ("engineering", "comprehensive") else ("queued","running","succeeded")
             marks = ",".join("?" for _ in states)
             existing = db.execute("SELECT id FROM jobs WHERE workspace_id=? AND repository_id=? "
                                   "AND requested_by=? AND revision=? AND options=? AND status IN ("+marks+") "

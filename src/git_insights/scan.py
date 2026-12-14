@@ -20,6 +20,7 @@ from typing import Callable
 from .github import repository_path
 from .github_app import AuthorizedRepository, InstallationToken
 from .reports import ReportOptions, LOCAL_ONLY
+from .comprehensive import valid_comprehensive
 
 
 class ScanError(Exception):
@@ -170,6 +171,10 @@ def scan(repo: AuthorizedRepository, token: InstallationToken, revision: str,
             report = json.loads(raw)
         except (ValueError, UnicodeError):
             raise ScanError("Invalid scan worker response.") from None
+        if options.command == "comprehensive":
+            if not valid_comprehensive(report, revision, repo.repository_id):
+                raise ScanError("Invalid comprehensive scan evidence.")
+            return report
         if (not isinstance(report, dict) or report.get("schema_version") != 1
                 or report.get("command") != options.command
                 or not isinstance(report.get("scope"), dict)

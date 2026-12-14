@@ -253,9 +253,10 @@ class GitHubApp:
         raise GitHubError("Repository is not accessible to this user and installation.")
 
     def issue_scan_token(self, user_token: str, expected_user_id: int, installation_id: int,
-                         repository_id: int, *, permissions=("contents",)) -> InstallationToken:
+                         repository_id: int, *, permissions=("contents",), optional_permissions=()) -> InstallationToken:
         requested = set(permissions) | {"metadata", "contents"}
-        if not requested <= READ_PERMISSIONS:
+        optional = set(optional_permissions)
+        if not (requested | optional) <= READ_PERMISSIONS:
             raise ValueError("Unsupported scan permission.")
         repo = self.authorize(user_token, expected_user_id, installation_id, repository_id)
         jwt = app_jwt(self.app_id, self._private_key, now=self.clock(), signer=self.signer)
@@ -265,6 +266,8 @@ class GitHubApp:
                 or installation.get("app_id") != self.app_id
                 or installation.get("suspended_at") is not None):
             raise GitHubError("Installation is no longer active.")
+        configured = installation.get("permissions") or {}
+        requested |= {p for p in optional if configured.get(p) in ("read", "write")}
         result = self._request("POST", path + "/access_tokens", jwt, {
             "repository_ids": [repo.repository_id],
             "permissions": {p: "read" for p in sorted(requested)}})

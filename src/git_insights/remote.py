@@ -76,7 +76,7 @@ def main(argv):
         if action=="scan":
             p.add_argument("repository",type=int)
             p.add_argument("--revision")
-            p.add_argument("--command",choices=["overview","contributors","activity","churn","hotspots","health","engineering"],default="overview")
+            p.add_argument("--command",choices=["overview","contributors","activity","churn","hotspots","health","engineering","comprehensive"],default="overview")
             p.add_argument("--since")
             p.add_argument("--until")
         if action in ("status","report","cancel"):

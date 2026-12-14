@@ -96,6 +96,26 @@ class ScanTests(unittest.TestCase):
                 self.assertEqual(actual["context"]["source"], "github")
                 self.assertIsNone(actual["context"]["ref_counts"])
 
+    def test_comprehensive_fetch_once_with_partial_engineering(self):
+        from git_insights.github import GitHubError
+        from git_insights.comprehensive import valid_comprehensive
+        from unittest.mock import Mock
+        request = self.request()
+        request["options"] = asdict(ReportOptions(command="comprehensive", revision=self.sha))
+        client = self.client("fixture-token")
+        def unavailable(*args):
+            raise GitHubError("permission denied", status=403)
+        client.pull_requests = unavailable
+        client.issues = unavailable
+        client.workflow_runs = unavailable
+        fetch = Mock(side_effect=self.local_fetch)
+        with patch.dict(os.environ):
+            report = analyze_snapshot(self.scratch, request, fetch=fetch, client_factory=lambda token: client)
+        fetch.assert_called_once()
+        self.assertTrue(valid_comprehensive(report, self.sha, 8))
+        self.assertEqual(report["result"]["sections"]["overview"]["metrics"]["commits"], 1)
+        self.assertEqual(report["result"]["sections"]["engineering"]["status"], "unavailable")
+
     def test_identity_mismatch(self):
         wrong = lambda token: SimpleNamespace(repository=lambda *a: SimpleNamespace(
             id=9, full_name="owner/private", size_kib=1))

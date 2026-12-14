@@ -95,7 +95,7 @@ export class Github{
   const install=await this.request(path,jwt);
   if(install.id!==iid||install.app_id!==this.id||install.suspended_at!==null)throw new JobError(403,"installation_unavailable");
   const permissions={contents:"read",metadata:"read"};
-  if(command==="engineering")for(const p of ["pull_requests","issues","actions"])if(install.permissions?.[p]==="read"||install.permissions?.[p]==="write")permissions[p]="read";
+  if(["engineering","comprehensive"].includes(command))for(const p of ["pull_requests","issues","actions"])if(install.permissions?.[p]==="read"||install.permissions?.[p]==="write")permissions[p]="read";
   const data=await this.request(path+"/access_tokens",jwt,{repository_ids:[rid],permissions});
   const expires_at=Date.parse(data.expires_at)/1000;
   if(!validToken(data.token)||!Number.isFinite(expires_at)||expires_at<=this.clock()+300||expires_at>this.clock()+3700||!Array.isArray(data.repositories)||data.repositories.length!==1||data.repositories[0].id!==rid||!data.permissions||Object.keys(data.permissions).some(k=>permissions[k]!=="read"||data.permissions[k]!=="read")||Object.keys(permissions).some(k=>data.permissions[k]!=="read"))throw new JobError(503,"invalid_grant");

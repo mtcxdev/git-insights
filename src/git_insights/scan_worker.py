@@ -101,8 +101,13 @@ def analyze_snapshot(root: Path, request: dict, *, fetch=fetch_snapshot,
                 "created_at": getattr(info, "created_at", None),
                 "pushed_at": getattr(info, "pushed_at", None)}
     extra = None
-    if options.command == "engineering":
-        extra = engineering(client_factory(token), owner, name, since=options.since, until=options.until)
+    if options.command in ("engineering", "comprehensive"):
+        # Cap live API work independently of the immutable snapshot. Missing
+        # permissions or pagination budget must not manufacture zero counts.
+        client = (GitHubClient(token, max_pages=3, timeout=5, max_retries=0, max_wait=0)
+                  if options.command == "comprehensive" and client_factory is GitHubClient
+                  else client_factory(token))
+        extra = engineering(client, owner, name, since=options.since, until=options.until)
     return build_report(repo, options, remote_metadata=metadata, engineering_data=extra)
 
 

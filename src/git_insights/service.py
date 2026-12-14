@@ -63,7 +63,7 @@ class Service(Application):
                     token=self.actor_token(actor)
                     repo=self.github.authorize(token,actor,item["installation_id"],item["repository_id"])
                     permissions=("contents","pull_requests","issues","actions") if item["command"]=="engineering" else ("contents",)
-                    grant=self.github.issue_scan_token(token,actor,repo.installation_id,repo.repository_id,permissions=permissions)
+                    grant=self.github.issue_scan_token(token,actor,repo.installation_id,repo.repository_id,permissions=permissions, **({"optional_permissions": ("pull_requests", "issues", "actions")} if item["command"] == "comprehensive" else {}))
                     if not self.control.lease_active(job,lease):
                         return self.response(200,{"job":None})
                     opts=asdict(item["options"])

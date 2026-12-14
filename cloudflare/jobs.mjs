@@ -2,7 +2,7 @@
 // All actors must be derived from an authenticated service, never client input.
 const ID=/^[a-f0-9]{32}$/;
 const SHA=/^[a-f0-9]{40}$/;
-const COMMANDS=new Set(["overview","contributors","activity","churn","hotspots","health","engineering"]);
+const COMMANDS=new Set(["overview","contributors","activity","churn","hotspots","health","engineering","comprehensive"]);
 const MAX_REPORT=16*1024*1024;
 const encoder=new TextEncoder();
 export const nowSeconds=()=>Math.floor(Date.now()/1000);
@@ -31,11 +31,28 @@ export function normalizeOptions(value,revision){
   const paths=value.paths??[];
   if(!Array.isArray(paths)||paths.length>100||paths.some(p=>typeof p!=="string"||!p||p.includes("\0")||p.startsWith("/")||/^[a-z]:/i.test(p)||p.split("/").includes("..")))throw new JobError(400,"invalid_path");
   const normalized=[...new Set(paths.map(p=>p.split("/").filter(s=>s&&s!==".").join("/")||"."))];
-  if(command==="engineering"&&(author!==null||normalized.length))throw new JobError(400,"invalid_options");
+  if(["engineering","comprehensive"].includes(command)&&(author!==null||normalized.length))throw new JobError(400,"invalid_options");
   const result={all_refs:false,author,base:null,command,group,limit,paths:normalized,revision,since,stale_days:90,until};
   const raw=JSON.stringify(result);
   if(encoder.encode(raw).length>16384)throw new JobError(400,"invalid_options");
   return raw;
+}
+const EVIDENCE_SECTIONS=["overview","contributors","activity","churn","hotspots","health","engineering"];
+const object=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
+export function validComprehensive(report,revision,repository){
+  if(!object(report)||report.schema_version!==2||report.command!=="comprehensive"||report.scope?.resolved_revision!==revision||typeof report.shallow!=="boolean"||report.context?.github_metadata?.repository_id!==repository)return false;
+  const sections=report.result?.sections,coverage=report.result?.coverage;
+  if(!object(sections)||Object.keys(sections).length!==EVIDENCE_SECTIONS.length||!object(coverage)||coverage.scope!=="reachable_history_at_revision"||!["complete","partial"].includes(coverage.status))return false;
+  for(const name of EVIDENCE_SECTIONS){
+    const s=sections[name];
+    if(!object(s)||s.evidence_id!=="git-insights:"+name||s.source!==(name==="engineering"?"github_api":"git")||!["complete","partial","unavailable","not_applicable"].includes(s.status)||typeof s.observed_at!=="string"||!Object.hasOwn(s,"metrics"))return false;
+    if(["complete","partial"].includes(s.status)&&!object(s.metrics))return false;
+    if(["contributors","activity","churn","hotspots"].includes(name)&&object(s.metrics)){
+      const {rows,total_rows,returned_rows}=s.metrics;
+      if(!Array.isArray(rows)||rows.length>100||!rows.every(object)||!Number.isSafeInteger(total_rows)||returned_rows!==rows.length||total_rows<returned_rows||(s.status==="complete"&&total_rows!==returned_rows))return false;
+    }
+  }
+  return (coverage.status==="complete")===Object.values(sections).every(s=>s.status==="complete");
 }
 export class Jobs {
   constructor(env,clock=nowSeconds){this.db=env.DB;this.bucket=env.REPORTS;this.queue=env.SCAN_QUEUE;this.clock=clock;}
@@ -92,7 +109,8 @@ export class Jobs {
   }
   async publish(id,lease,report,authorize){
     const row=await this.leased(id,lease);
-    if(!report||report.schema_version!==1||report.command!==JSON.parse(row.options).command||report.scope?.resolved_revision!==row.revision||typeof report.shallow!=="boolean"||!report.result||typeof report.result!=="object")throw new JobError(400,"invalid_report");
+    const command=JSON.parse(row.options).command;
+    if(command==="comprehensive"?!validComprehensive(report,row.revision,row.repository_id):(!report||report.schema_version!==1||report.command!==command||report.scope?.resolved_revision!==row.revision||typeof report.shallow!=="boolean"||!report.result||typeof report.result!=="object"))throw new JobError(400,"invalid_report");
     const bytes=encoder.encode(JSON.stringify(report));
     if(bytes.length>MAX_REPORT)throw new JobError(413,"report_too_large");
     await authorize(row.requested_by,row.installation_id,row.repository_id);

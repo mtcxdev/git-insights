@@ -95,3 +95,17 @@ test("retention removes completed jobs and queues private object deletion",async
  await f.jobs.recover();await f.jobs.garbageCollect();assert.equal(f.objects.size,0);
  assert.equal(f.db.prepare("SELECT count(*) n FROM jobs").get().n,0);
 });
+
+
+test("comprehensive command validates evidence and rejects incomplete or mismatched reports",async()=>{
+ const {validComprehensive}=await import("./jobs.mjs");
+ const sha="a".repeat(40),names=["overview","contributors","activity","churn","hotspots","health","engineering"];
+ const sections=Object.fromEntries(names.map(name=>[name,{evidence_id:"git-insights:"+name,source:name==="engineering"?"github_api":"git",observed_at:"2026-12-14T00:00:00Z",status:"complete",reason:null,metrics:["contributors","activity","churn","hotspots"].includes(name)?{rows:[],total_rows:0,returned_rows:0}:{}}]));
+ const report={schema_version:2,command:"comprehensive",shallow:false,scope:{resolved_revision:sha},context:{github_metadata:{repository_id:8}},result:{sections,coverage:{scope:"reachable_history_at_revision",status:"complete"}}};
+ assert.equal(JSON.parse(normalizeOptions({command:"comprehensive"},sha)).command,"comprehensive");
+ assert.throws(()=>normalizeOptions({command:"comprehensive",paths:["src"]},sha),JobError);
+ assert.equal(validComprehensive(report,sha,8),true);
+ assert.equal(validComprehensive(report,sha,9),false);
+ delete sections.health;
+ assert.equal(validComprehensive(report,sha,8),false);
+});

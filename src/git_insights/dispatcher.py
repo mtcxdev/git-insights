@@ -22,7 +22,7 @@ def dispatch_one(control, github, user_token, *, scan_fn=scan, limits=ScanLimits
         token=user_token(actor)
         repo=github.authorize(token,actor,item["installation_id"],item["repository_id"])
         permissions=("contents","pull_requests","issues","actions") if item["command"]=="engineering" else ("contents",)
-        grant=github.issue_scan_token(token,actor,repo.installation_id,repo.repository_id,permissions=permissions)
+        grant=github.issue_scan_token(token,actor,repo.installation_id,repo.repository_id,permissions=permissions, **({"optional_permissions": ("pull_requests", "issues", "actions")} if item["command"] == "comprehensive" else {}))
         if not active():
             return True
         result=scan_fn(repo,grant,item["revision"],item["options"],limits=limits,cancelled=lambda:not active())
