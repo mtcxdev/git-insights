@@ -81,3 +81,10 @@ class StaticInspectionTests(unittest.TestCase):
             self.assertNotIn("do-not-read", repr(result))
             self.assertGreaterEqual(result["code_quality"][2]["skipped_blob_candidates"], 2)
             self.assertFalse((root / "SHOULD_NOT_EXIST").exists())
+
+
+    def test_key_marker_without_key_body_is_not_a_finding(self):
+        from git_insights.static_inspection import SECRET_PATTERNS
+        pem = dict(SECRET_PATTERNS)["private_key_block"]
+        self.assertIsNone(pem.search('if "-----BEGIN PRIVATE KEY-----" in value: pass'))
+        self.assertIsNotNone(pem.search("-----BEGIN PRIVATE KEY-----\n"+"A"*64+"\n"+"B"*64+"\n-----END PRIVATE KEY-----"))

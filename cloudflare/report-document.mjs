@@ -50,7 +50,7 @@ export function reportDocument(report){
    else paragraph("No verified metrics available.");
   }
   heading("Analysis limitations");
-  paragraph("Static findings are indicators, not confirmed defects. Test or deployment execution is not inferred from file presence.");
+  paragraph("Static findings are indicators, not confirmed defects. Candidate credential filenames and pattern matches may be templates or test fixtures; they are not proof of exposure. Workflow success rate uses decisive success/failure runs only. Test or deployment execution is not inferred from file presence.");
   fields(result.coverage?.not_collected??[]);
  }else{heading("Results");fields(result);}
  return blocks;

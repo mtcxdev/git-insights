@@ -42,7 +42,7 @@ PACKAGE = re.compile(r"^[A-Za-z0-9_@./+-]{1,160}$")
 VERSION = re.compile(r"^[A-Za-z0-9.*^~<>=!, +_|-]{1,100}$")
 EXACT_VERSION = re.compile(r"^v?\d+(?:\.\d+){0,3}(?:[-+][A-Za-z0-9.-]+)?$")
 SECRET_PATTERNS = (
-    ("private_key_marker", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
+    ("private_key_block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----[ \t]*\r?\n(?:[A-Za-z0-9+/=]{16,76}[ \t]*\r?\n){2,}-----END (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
     ("github_token_pattern", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{50,})\b")),
     ("aws_access_key_pattern", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
     ("credential_assignment", re.compile(r"""(?i)\b(?:api[_-]?key|client[_-]?secret|password|access[_-]?token)\s*[:=]\s*["'][^"'\r\n]{16,}["']""")),
@@ -211,11 +211,15 @@ def collect_static(repo, snapshot):
     counts, directories, language_bytes = Counter(), Counter(), Counter()
     manifests, locks, docs, tests, infra, source = [], [], [], [], [], []
     credential_paths = 0
+    credential_templates = 0
     for path, oid, size in entries:
         lower = path.lower()
         name = PurePosixPath(lower).name
         if sensitive(path):
-            credential_paths += 1
+            if name.endswith((".example", ".sample", ".template", ".dist")):
+                credential_templates += 1
+            else:
+                credential_paths += 1
             continue
         directories[path.split("/")[0] if "/" in path else "(root)"] += 1
         lang = LANGUAGES.get(PurePosixPath(lower).suffix)
@@ -280,7 +284,8 @@ def collect_static(repo, snapshot):
                 # Only the category and location; no matched value or snippet.
                 findings.append({"kind": kind, "path": path,
                                  "line": text.count("\n", 0, match.start()) + 1,
-                                 "confidence": "heuristic"})
+                                 "confidence": "heuristic",
+                                 "context": "test_or_fixture" if path in tests or any(p in ("fixtures", "examples") for p in path.lower().split("/")) else "source_or_manifest"})
     dep_count = len(dependencies)
     frameworks = sorted({FRAMEWORKS[r["name"].lower()] for r in dependencies if r["name"].lower() in FRAMEWORKS})
     def bounded(items):
@@ -317,7 +322,7 @@ def collect_static(repo, snapshot):
              "skipped_blob_candidates": skipped_blobs, "large_files": bounded(sorted(large_files, key=lambda r: -r["lines"])),
              "python_branch_node_indicators": complex_functions, "basis": "heuristic_not_cyclomatic_complexity"}),
         "security": ("partial", "heuristic_sample_no_advisory_or_exploit_verification",
-            {"potential_credential_files": credential_paths, "findings": findings, "blob_attempts": inspected,
+            {"potential_credential_files": credential_paths, "credential_template_files": credential_templates, "findings": findings, "blob_attempts": inspected,
              "advisory_status": "not_checked", "secret_values_retained": False,
              "basis": "pattern_matches_only_not_confirmed_exposure"}),
     }

@@ -17,3 +17,6 @@ Full dependency and OS advisory scanning, third-party penetration testing, per-j
 
 ## AI operational hardening
 A successful comprehensive scan and a user-requested interpretation now notify the existing queue; the maintenance cron remains the recovery path. The existing durable lease, authorization, consent and 20-call daily budget still govern inference. The output limit is 4096 tokens; concise structured responses are requested. Failure diagnostics identify only the stage (provider, parse, validation or authorization), never prompts, responses or credentials.
+
+## Live report quality follow-up
+The first production interpretation completed on its second attempt. Cross-checking the evidence confirmed 73 commits, one contributor, 137 files, 122 completed workflows, 74 successes and 9 failures (89.16% of decisive runs), and 25 documentation files. The two credential-path candidates were .env.example and .env.native.example, not verified secrets. Literal PEM markers in authentication code/tests and a synthetic credential fixture were heuristic matches, not evidence of exposure. Updated static inspection separates templates, requires a multiline PEM body, and labels test/fixture matches. Prompt v2 explicitly distinguishes candidates from exposure and clarifies workflow-rate denominators and review/test limitations.
