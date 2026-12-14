@@ -12,3 +12,8 @@ test("dashboard document requires a validated browser session",async()=>{
  }
 });
 test("preview origins and unavailable auth fail closed",async()=>{let served=false;const next=async()=>{served=true;return new Response("dashboard");};assert.equal((await onRequest({request:new Request("https://preview.git-insights.pages.dev/dashboard"),env:{},next})).status,404);assert.equal((await onRequest({request:new Request(origin+"/dashboard"),env:{},next})).status,503);assert.equal(served,false);});
+
+test("authorized dashboard gets explicit browser security headers",async()=>{
+ const r=await onRequest({request:new Request(origin+"/dashboard"),env:{GI_AUTH:{fetch:async()=>new Response(null,{status:204})}},next:async()=>new Response("dashboard")});
+ assert.equal(r.headers.get("X-Frame-Options"),"DENY");assert.ok(r.headers.get("Content-Security-Policy")?.includes("frame-ancestors 'none'"));assert.ok(r.headers.get("Permissions-Policy")?.includes("camera=()"));
+});

@@ -1,0 +1,16 @@
+
+# Security audit — Git Insights V2
+Scope: hosted pilot, source at 731839e, native auth/jobs Workers, Pages gateway, Render runner, D1/R2, interpretation path. Targeted source/configuration audit and regression review, not a penetration test or security certification.
+
+## Findings and remediation
+- High (residual risk): the persistent scanner supervisor and short-lived scanner share a UID. The latter does not inherit service credentials, but Linux same-UID process inspection is a residual exposure. Supervisor now sets PR_SET_DUMPABLE=0 before reading credentials; Git verifies fetched objects, disallows file protocol and refuses redirects. This is not a sandbox. Public multi-tenant onboarding remains blocked until separate disposable identities/containers, enforced aggregate resources, restricted egress and credential isolation are verified.
+- Medium: unauthenticated OAuth initiation could grow D1 state without a bound, especially when cron is missing. Atomically prune expired rows and cap live attempts at 256. Bound callback code size. A global capacity limit is not per-IP bot protection; edge rate limiting is still recommended before public onboarding.
+- Medium: a scanner-controlled V2 evidence envelope could include a fabricated interpretation or excessive nesting. Reject reserved interpretation field and malformed/unbounded JSON; cap document tables; strip any preexisting narrative before export and retrieve only authorized independently stored interpretations.
+- Medium: exported Markdown could produce automatic links from untrusted text. Encode link punctuation; disallow model URLs and raw HTML. React rendering remains text-only; HTML export uses escape/CSP.
+- Low: authenticated dashboard document should receive explicit CSP, frame denial, permissions policy, HSTS and no-store from the gateway rather than relying on static header inheritance.
+
+## Existing controls verified
+Canonical origin, browser-bound PKCE/OAuth state, HttpOnly Secure SameSite cookies, encrypted tokens, current GitHub repository authorization, workspace scoping, narrow read-only installation grants, no public Workers endpoints, private R2, service-token-only scanner Access policy, request/job/AI caps, explicit private AI consent, allowlisted aggregate inputs and evidence-hash validation. Existing R2 records and database remain intact. AI narratives are advisory and evidence IDs are not proof of semantic correctness.
+
+## Remaining work
+Full dependency and OS advisory scanning, third-party penetration testing, per-job isolation, per-IP edge abuse controls, review of all repository disclosure/privacy flows, session revocation races and concurrent access changes, load and adversarial fuzz testing. Do not represent this pilot as ready for unrestricted private repository processing.

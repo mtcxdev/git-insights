@@ -55,3 +55,13 @@ class RenderRunnerTests(unittest.TestCase):
         self.assertIn('"status": 403', output.getvalue())
         self.assertNotIn("fixture secret", output.getvalue())
         self.assertNotIn("example.test", output.getvalue())
+
+    def test_supervisor_drops_dumpability_in_child_process(self):
+        import subprocess
+        import sys
+        import os
+        if sys.platform != "linux":
+            self.skipTest("Linux only")
+        subprocess.run([sys.executable, "-c",
+                        "import ctypes; from git_insights.runner_service import protect_supervisor; protect_supervisor(); assert ctypes.CDLL(None).prctl(3,0,0,0,0)==0"],
+                       env=os.environ.copy(), check=True)

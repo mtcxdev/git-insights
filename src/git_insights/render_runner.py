@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Event, Thread
 from urllib.parse import urlsplit
 
-from .runner_service import RunnerClient, run
+from .runner_service import RunnerClient, run, protect_supervisor
 from .scan import ScanLimits
 
 MIB = 1024 * 1024
@@ -52,6 +52,7 @@ class HealthServer(HTTPServer):
 
 
 def main():
+    protect_supervisor()
     origin = os.environ["GI_NATIVE_ORIGIN"]
     if urlsplit(origin).scheme != "https":
         raise ValueError("Render requires the protected native HTTPS runner origin.")

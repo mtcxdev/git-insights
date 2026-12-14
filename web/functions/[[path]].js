@@ -1,6 +1,6 @@
 // Private data is served only by the authenticated Worker. Protect the dashboard document, too.
 const origin="https://git-insights.pages.dev";
-const noStore={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"};
+const noStore={"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Permissions-Policy":"camera=(), microphone=(), geolocation=(), payment=()","Strict-Transport-Security":"max-age=31536000","Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://github.com"};
 function redirect(path){return new Response(null,{status:302,headers:{...noStore,Location:path}});}
 export async function onRequest(context) {
  const {request,env}=context;
@@ -18,7 +18,7 @@ export async function onRequest(context) {
   if(path!=="/dashboard")return redirect("/dashboard");
   const asset=await context.next(new Request(origin+"/",request));
   const headers=new Headers(asset.headers);for(const [k,v] of Object.entries(noStore))headers.set(k,v);
-  return new Response(asset.body,{status:asset.status,headers});
+  return new Response(request.method==="HEAD"?null:asset.body,{status:asset.status,headers});
  }
  const allowed=path.startsWith("/api/v1/")||path.startsWith("/auth/")||path==="/webhooks/github"||path==="/health";
  if(!allowed)return new Response("Not found",{status:404,headers:noStore});

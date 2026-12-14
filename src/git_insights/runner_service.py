@@ -130,7 +130,22 @@ def run(client, *, scratch: Path, limits: ScanLimits, poll_seconds: int = 5, sto
             stop.wait(max(10,poll_seconds))
 
 
+def protect_supervisor():
+    """Linux defense in depth: deny same-UID /proc memory and environment reads.
+
+    This does not sandbox a scan or prevent same-UID filesystem access/signals.
+    """
+    import ctypes
+    import sys
+    if sys.platform != "linux":
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(4, 0, 0, 0, 0) != 0:  # PR_SET_DUMPABLE
+        raise OSError(ctypes.get_errno(), "Unable to protect runner supervisor")
+
+
 def main():
+    protect_supervisor()
     client=RunnerClient(os.environ["GI_RUNNER_SECRET"],os.environ.get("GI_NATIVE_ORIGIN"),
                         os.environ.get("GI_ACCESS_CLIENT_ID"),os.environ.get("GI_ACCESS_CLIENT_SECRET"))
     run(client,scratch=Path("/scratch"),limits=ScanLimits())
