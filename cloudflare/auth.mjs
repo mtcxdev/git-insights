@@ -15,17 +15,19 @@ export class Vault{
 }
 export class Github{
  constructor(env,transport=fetch,clock=nowSeconds){this.env=env;this.fetch=transport;this.clock=clock;this.id=Number(env.GITHUB_APP_ID);this.remaining=40;this.installationCache=new Map();this.repositoryCache=new Map();if(!positive(this.id))throw new JobError(503,"github_not_configured");}
+ // Workers with older compatibility dates reject redirect:"error" before sending.
+ // Manual mode plus the non-2xx checks below refuses redirects without forwarding credentials.
  async request(path,token,payload){
   if(!/^\/(?:user|user\/installations(?:\/[1-9]\d*\/repositories)?|app\/installations\/[1-9]\d*(?:\/access_tokens)?|repositories\/[1-9]\d*(?:\/commits)?)(?:\?[^#]*)?$/.test(path))throw new JobError(500,"invalid_github_route");
   if(--this.remaining<0)throw new JobError(503,"github_request_budget");
-  const response=await this.fetch("https://api.github.com"+path,{method:payload?"POST":"GET",redirect:"error",headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2026-03-10","User-Agent":"git-insights","Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(15000)});
+  const response=await this.fetch("https://api.github.com"+path,{method:payload?"POST":"GET",redirect:"manual",headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2026-03-10","User-Agent":"git-insights","Content-Type":"application/json"},body:payload?JSON.stringify(payload):undefined,signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new JobError(response.status===429||response.headers.get("retry-after")||response.headers.get("x-ratelimit-remaining")==="0"?503:[401,403,404].includes(response.status)?403:502,"github_unavailable");
   return response.json();
  }
  async exchange(code,verifier){return this.exchangeToken({code,code_verifier:verifier,redirect_uri:this.env.PUBLIC_ORIGIN+"/auth/callback"});}
  async refresh(refresh_token){return this.exchangeToken({grant_type:"refresh_token",refresh_token});}
  async exchangeToken(params){
-  const response=await this.fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"error",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,client_secret:this.env.GITHUB_CLIENT_SECRET,...params}),signal:AbortSignal.timeout(15000)});
+  const response=await this.fetch("https://github.com/login/oauth/access_token",{method:"POST",redirect:"manual",headers:{Accept:"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:this.env.GITHUB_CLIENT_ID,client_secret:this.env.GITHUB_CLIENT_SECRET,...params}),signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw new JobError(403,"login_failed");
   const data=await response.json();
   if(data.error||!validToken(data.access_token)||!positive(data.expires_in))throw new JobError(403,"login_failed");

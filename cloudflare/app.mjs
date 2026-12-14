@@ -59,6 +59,7 @@ async function webhook(request,env){
 }
 export function application({githubFactory=env=>new Github(env),sessionFactory=env=>new Sessions(env)}={}){
  return {async fetch(request,env){
+  let oauthStage=null;
   try{
    const url=new URL(request.url),path=url.pathname,method=request.method;
    if(path==="/authorize"||path==="/grant"){
@@ -85,10 +86,15 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     const login=await sessions.begin();return redirect(login.url,[setCookie("__Host-gi_oauth",login.browser,600)]);
    }
    if(method==="GET"&&path==="/auth/callback"){
+    oauthStage="consume_state";
     const verifier=await sessions.consume(url.searchParams.get("state")??"",cookie(request,"__Host-gi_oauth"));
     const code=url.searchParams.get("code");if(!code)throw new JobError(403,"login_failed");
-    const tokens=await github.exchange(code,verifier),identity=await github.identity(tokens.access_token);
+    oauthStage="exchange_token";
+    const tokens=await github.exchange(code,verifier);
+    oauthStage="verify_identity";
+    const identity=await github.identity(tokens.access_token);
     requireHostedActor(env,identity.id);
+    oauthStage="create_session";
     const session=await sessions.create(identity,tokens);
     const old=cookie(request,"__Host-gi_session");if(old)await sessions.revoke(await sha256(old));
     return redirect("/",[setCookie("__Host-gi_session",session.sid,Math.max(0,session.expires-nowSeconds())),setCookie("__Host-gi_oauth","",0)]);
@@ -174,7 +180,7 @@ export function application({githubFactory=env=>new Github(env),sessionFactory=e
     }
    }
    throw new JobError(404,"not_found");
-  }catch(error){return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
+  }catch(error){if(oauthStage)console.warn(JSON.stringify({event:"oauth_callback_failed",stage:oauthStage,kind:error instanceof JobError?error.code: ["TypeError","OperationError","AbortError","TimeoutError","DataError"].includes(error?.name)?error.name:"unexpected"}));return error instanceof JobError?json({error:error.code},error.status):String(error?.message).includes("object_capacity")?json({error:"object_capacity"},429):json({error:"internal_error"},500);}
  },async scheduled(_event,env){const sessions=sessionFactory(env);await sessions.prune();await env.DB.prepare("DELETE FROM api_budget WHERE bucket<?").bind(Math.floor(nowSeconds()/60)-60).run();await new Schedules(env).tick(sessions,githubFactory(env));}};
 }
 export default application();

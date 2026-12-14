@@ -86,3 +86,15 @@ test("workspace deletion is owner-only and requires confirmation",async()=>{
  assert.equal((await f.call(path,{method:"DELETE",sid:alice,data:{confirm:"DELETE"},headers})).status,200);
  assert.equal(f.db.prepare("SELECT count(*) AS n FROM members WHERE workspace_id=?").get(w).n,0);
 });
+
+
+test("GitHub fetch refuses redirects with Workers-compatible manual mode",async()=>{
+ let calls=0;
+ const gh=new Github({GITHUB_APP_ID:"7",GITHUB_CLIENT_ID:"fixture",GITHUB_CLIENT_SECRET:"fixture-secret",PUBLIC_ORIGIN:"https://example.test"},async(url,options)=>{
+  calls++;assert.equal(options.redirect,"manual");
+  return new Response(null,{status:302,headers:{Location:"https://untrusted.example.test"}});
+ });
+ await assert.rejects(gh.exchange("code","verifier"),e=>e instanceof JobError&&e.code==="login_failed");
+ await assert.rejects(gh.identity("fixture-token"),e=>e instanceof JobError&&e.code==="github_unavailable");
+ assert.equal(calls,2);
+});
